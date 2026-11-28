@@ -107,6 +107,13 @@ class SwipeBubbleController(private val scope: CoroutineScope) {
         state = newState
         keyBounds = bounds
     }
+
+    /** 立即清空气泡（不走抬起滞留）：手势被父层光标接管等场景，按压气泡已无归属。 */
+    fun clear() {
+        releaseJob?.cancel()
+        releaseJob = null
+        state = SwipeState()
+    }
 }
 
 @Composable

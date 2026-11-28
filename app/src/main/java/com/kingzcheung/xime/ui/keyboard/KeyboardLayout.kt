@@ -53,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import com.kingzcheung.xime.correction.KeyTapLogger
 import com.kingzcheung.xime.R
 import com.kingzcheung.xime.settings.SettingsPreferences
@@ -208,6 +209,15 @@ fun KeyboardLayout(
 
     val swipeBubble = rememberSwipeBubbleController()
     var keyboardBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
+
+    // 父层光标手势接管横向滑动后，起点键的按压气泡已无归属（键内清理要等抬手），激活瞬间立即收起；
+    // 长按选择气泡除外——选择可能与光标手势并存，清掉会让选择 UI 凭空消失
+    val cursorGestureActive = LocalCursorGestureActive.current
+    LaunchedEffect(cursorGestureActive) {
+        snapshotFlow { cursorGestureActive.value }.collect { active ->
+            if (active && !swipeBubble.state.isLongPress) swipeBubble.clear()
+        }
+    }
 
     // 监听手势配置版本号，部署后强制刷新键帽显示
     val cfgVer by KeysConfigHelper.configVersion.collectAsState()

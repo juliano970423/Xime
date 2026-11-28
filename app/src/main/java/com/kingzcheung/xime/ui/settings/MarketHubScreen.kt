@@ -4,7 +4,12 @@ import com.kingzcheung.xime.R
 
 import com.kingzcheung.xime.i18n.tr
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material3.AlertDialog
@@ -2419,6 +2425,28 @@ private fun PluginVersionCard(
 
 /* ------------------------------- 布局 Tab ------------------------------- */
 
+/** 布局导入接受的 MIME：不同文件管理器对 .yaml/.zip 的上报不一致，给足常见类型。 */
+private val LAYOUT_IMPORT_MIME_TYPES = arrayOf(
+    "application/zip",
+    "application/x-zip-compressed",
+    "text/yaml",
+    "text/x-yaml",
+    "application/x-yaml",
+    "application/octet-stream",
+    "text/plain",
+)
+
+/** 读取文件选择器返回的显示名，取不到时退回路径末段。 */
+private fun queryDisplayName(context: Context, uri: Uri): String {
+    val name = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    }.getOrNull()
+    return name?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: "layout.yaml"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LayoutsMarketTab(
@@ -2431,6 +2459,13 @@ private fun LayoutsMarketTab(
     var isRefreshing by remember { mutableStateOf(false) }
     val pullRefreshState = rememberPullToRefreshState()
     var confirmApply by remember { mutableStateOf<MarketLayoutItem?>(null) }
+    // 待确认导入的本地文件：uri + 展示用文件名
+    var pendingImport by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) pendingImport = uri to queryDisplayName(context, uri)
+    }
 
     LaunchedEffect(uiState.toastMessage) {
         uiState.toastMessage?.let { message ->
@@ -2476,6 +2511,23 @@ private fun LayoutsMarketTab(
         )
     }
 
+    pendingImport?.let { (uri, fileName) ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(tr(R.string.s_daorubuju)) },
+            text = { Text(tr(R.string.s_jiangfugaidangqiande_xime_cust_d2f7d, fileName)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    viewModel.importLocalLayout(uri, fileName)
+                }) { Text(tr(R.string.s_daoru)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) { Text(tr(R.string.s_quxiao)) }
+            },
+        )
+    }
+
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = {
@@ -2499,6 +2551,48 @@ private fun LayoutsMarketTab(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item {
+                    MarketStoreCard(
+                        icon = Icons.Outlined.FileOpen,
+                        iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = tr(R.string.s_daoruciku_congwenjian),
+                        subtitle = tr(R.string.s_daorubuju_shuoming),
+                        metaLine = "",
+                        versions = emptyList(),
+                        selectedVersion = "",
+                        onSelectVersion = {},
+                        onCardClick = { importLauncher.launch(LAYOUT_IMPORT_MIME_TYPES) },
+                        trailing = {
+                            OutlinedButton(
+                                onClick = { importLauncher.launch(LAYOUT_IMPORT_MIME_TYPES) },
+                                enabled = uiState.installingId == null,
+                            ) { Text(tr(R.string.s_daoru)) }
+                        },
+                    )
+                }
+                if (uiState.appliedLayoutIsLocal) {
+                    item {
+                        MarketStoreCard(
+                            icon = Icons.Outlined.FileOpen,
+                            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            title = tr(R.string.s_dangqianbendidaorudebuju),
+                            subtitle = uiState.appliedLocalLayoutName,
+                            metaLine = "",
+                            versions = emptyList(),
+                            selectedVersion = "",
+                            onSelectVersion = {},
+                            onCardClick = {},
+                            trailing = {
+                                OutlinedButton(
+                                    onClick = { viewModel.resetLayout() },
+                                    enabled = uiState.installingId == null,
+                                ) { Text(tr(R.string.s_huifumoren)) }
+                            },
+                        )
+                    }
+                }
                 when {
                     uiState.isLoading && uiState.layouts.isEmpty() -> item {
                         MarketCenterBox(

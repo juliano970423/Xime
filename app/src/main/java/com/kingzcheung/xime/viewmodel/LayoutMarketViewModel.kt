@@ -5,10 +5,12 @@ import com.kingzcheung.xime.R
 import com.kingzcheung.xime.i18n.tr
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.settings.KeysConfigHelper
+import com.kingzcheung.xime.settings.LayoutInstallResult
 import com.kingzcheung.xime.settings.MarketUpdateChecker
 import com.kingzcheung.xime.settings.MarketLayoutItem
 import com.kingzcheung.xime.settings.SchemaManager
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class LayoutMarketUiState(
     val layouts: List<MarketLayoutItem> = emptyList(),
@@ -42,6 +45,14 @@ data class LayoutMarketUiState(
     val appliedLayoutId: String = "",
     val appliedVersion: String = "",
 ) {
+    /** 已应用的是本地导入的布局（id 形如 local:文件名）。 */
+    val appliedLayoutIsLocal: Boolean
+        get() = appliedLayoutId.startsWith(LayoutMarketViewModel.LOCAL_LAYOUT_ID_PREFIX)
+
+    /** 本地导入布局的文件名。 */
+    val appliedLocalLayoutName: String
+        get() = appliedLayoutId.removePrefix(LayoutMarketViewModel.LOCAL_LAYOUT_ID_PREFIX)
+
     val availableTags: List<String>
         get() = layouts.flatMap { it.layout.tags }.distinct().sorted()
 
@@ -55,6 +66,12 @@ data class LayoutMarketUiState(
 
 class LayoutMarketViewModel(application: Application) : AndroidViewModel(application) {
     private val context = application.applicationContext
+
+    companion object {
+        /** 本地导入布局的 id 前缀（后面拼文件名），避免与市场布局 id 冲突。 */
+        const val LOCAL_LAYOUT_ID_PREFIX = "local:"
+        private const val LOCAL_IMPORT_INSTALLING_ID = "__import__"
+    }
 
     private val _uiState = MutableStateFlow(LayoutMarketUiState())
     val uiState: StateFlow<LayoutMarketUiState> = _uiState.asStateFlow()
@@ -169,6 +186,54 @@ class LayoutMarketViewModel(application: Application) : AndroidViewModel(applica
                         installingId = null,
                         installProgress = 0f,
                         toastMessage = result.failureReason ?: tr(R.string.s_yingyongshibai),
+                    )
+                }
+            }
+        }
+    }
+
+    /** 从本地文件导入布局（.yaml 或 .zip），成功后记为已应用。 */
+    fun importLocalLayout(uri: Uri, fileName: String) {
+        if (_uiState.value.installingId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(installingId = LOCAL_IMPORT_INSTALLING_ID) }
+            val result = withContext(Dispatchers.IO) {
+                val tmp = File(context.cacheDir, "xime_layout_import.tmp")
+                try {
+                    val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+                        tmp.outputStream().use { output -> input.copyTo(output) }
+                        true
+                    } ?: false
+                    if (!copied) {
+                        LayoutInstallResult(false, failureReason = tr(R.string.s_daorushibai))
+                    } else {
+                        XimeIndexSource.importLayoutFromFile(context, tmp)
+                    }
+                } catch (e: Exception) {
+                    LayoutInstallResult(false, failureReason = e.message ?: tr(R.string.s_daorushibai))
+                } finally {
+                    tmp.delete()
+                }
+            }
+            if (result.success) {
+                val id = LOCAL_LAYOUT_ID_PREFIX + fileName
+                SettingsPreferences.setAppliedLayout(context, id, "", result.files)
+                reloadKeyboardConfig()
+                MarketUpdateChecker.refreshNow(context)
+                _uiState.update {
+                    it.copy(
+                        installingId = null,
+                        appliedLayoutId = id,
+                        appliedVersion = "",
+                        layouts = it.layouts.map { item -> item.copy(installedVersion = null) },
+                        toastMessage = tr(R.string.s_yiyingyong_2, fileName),
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        installingId = null,
+                        toastMessage = result.failureReason ?: tr(R.string.s_daorushibai),
                     )
                 }
             }

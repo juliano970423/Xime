@@ -357,6 +357,27 @@ object XimeIndexSource {
         LayoutInstallResult(success = true, files = extracted)
     }
 
+    /**
+     * 导入本地布局文件（裸 xime.custom.yaml 或布局 zip），复用市场安装的校验与落盘逻辑。
+     * 调用方负责重载配置并记录已应用状态。
+     */
+    suspend fun importLayoutFromFile(context: Context, src: File): LayoutInstallResult =
+        withContext(Dispatchers.IO) {
+            val extracted = try {
+                if (isZipFile(src)) extractLayoutZip(context, src) else installRawLayout(context, src)
+            } catch (e: Exception) {
+                Log.e(TAG, "importLayoutFromFile failed", e)
+                null
+            }
+            if (extracted == null) {
+                LayoutInstallResult(
+                    false, failureReason = tr(R.string.s_jieyashibaihuobaoneirongbuhefa_05019),
+                )
+            } else {
+                LayoutInstallResult(success = true, files = extracted)
+            }
+        }
+
     /** 单文件形态：下载物即 xime.custom.yaml，直接写入 rime 用户目录。 */
     private fun installRawLayout(context: Context, src: File): List<String>? {
         val text = try {

@@ -869,6 +869,9 @@
     <string name="s_chajianshichang">插件市场</string>
     <string name="s_bujushichang">布局市场</string>
     <string name="s_qushangdiangengduobuju">从扩展商店下载更多布局</string>
+    <string name="s_daorubuju">导入布局</string>
+    <string name="s_daorubuju_shuoming">支持 .yaml 布局文件或 .zip 布局包</string>
+    <string name="s_dangqianbendidaorudebuju">当前布局：本地导入</string>
     <string name="s_zanweiqiyongrenhefangan">暂未启用任何方案</string>
     <string name="s_tianjiashurufanganhou_xuyaodia_7ee14">添加输入方案后，需要点击一次「部署方案」进行部署</string>
     <string name="s_meiyouqitakeyongfangan">没有其他可用方案</string>

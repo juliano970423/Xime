@@ -867,6 +867,9 @@
     <string name="s_chajianshichang">插件市場</string>
     <string name="s_bujushichang">佈局市場</string>
     <string name="s_qushangdiangengduobuju">從擴展商店下載更多佈局</string>
+    <string name="s_daorubuju">匯入佈局</string>
+    <string name="s_daorubuju_shuoming">支援 .yaml 佈局檔案或 .zip 佈局包</string>
+    <string name="s_dangqianbendidaorudebuju">目前佈局：本機匯入</string>
     <string name="s_zanweiqiyongrenhefangan">暫未啟用任何方案</string>
     <string name="s_tianjiashurufanganhou_xuyaodia_7ee14">新增輸入方案後，需要點擊一次「部署方案」進行部署</string>
     <string name="s_meiyouqitakeyongfangan">沒有其他可用方案</string>

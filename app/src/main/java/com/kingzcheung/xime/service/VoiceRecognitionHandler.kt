@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import com.kingzcheung.xime.plugin.ExtensionManager
+import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.speech.AsrBackendFactory
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.speech.SpeechRecognitionManager
@@ -27,6 +28,13 @@ class VoiceRecognitionHandler(
     private val onSpectrumChanged: (FloatArray) -> Unit = {},
     /** 语音向输入框写入 composing 文本时回调（标记 composing 区域存在，供 endComposingInputBox 判断）。 */
     private val onComposingWritten: () -> Unit = {},
+    /** 写入输入框前的字形转换（跟随当前方案的简繁开关），供测试注入替身。 */
+    private val convertText: (String) -> String = { text ->
+        // 与打字/联想同口径；runCatching：JVM 单测 / 引擎初始化失败时不得影响语音上屏
+        runCatching {
+            if (RimeEngine.isInitialized()) RimeEngine.getInstance().convertTextForOutput(text) else text
+        }.getOrDefault(text)
+    },
     /** manager 工厂，供测试注入 mock。 */
     private val managerFactory: (Context) -> SpeechRecognitionManager = { SpeechRecognitionManager(it) },
     /** 超时调度器，供测试注入并手动推进。 */
@@ -52,6 +60,13 @@ class VoiceRecognitionHandler(
         private val ASCII_PUNCT_FOLLOWED_LATIN_REGEX = Regex("([,;:!?])(?=[A-Za-z])")
         private val PERIOD_FOLLOWED_UPPER_REGEX = Regex("(?<=[a-z])\\.(?=[A-Z])")
         private val CJK_CHAR_REGEX = Regex("[$CJK_CHAR]")
+
+        /** 问句语气词（简繁并列：模型可能直出繁体）。 */
+        private const val QUESTION_PARTICLES = "吗呢么吧嗎麼"
+
+        /** 问句疑问词（简繁并列）。 */
+        private val QUESTION_PHRASES =
+            listOf("什么", "什麼", "怎么", "怎麼", "为什么", "為什麼", "如何", "哪")
 
         private val LATIN_QUESTION_STARTERS = setOf(
             "what", "why", "how", "who", "whom", "whose", "where", "when", "which",
@@ -264,8 +279,8 @@ class VoiceRecognitionHandler(
             resetInputBoxBookkeeping()
             return
         }
-        val punctuatedText = addPunctuation(visibleText)
-        commitFinal(ic, punctuatedText, lastWrittenText)
+        val submitText = finalDisplayText(visibleText)
+        commitFinal(ic, submitText, lastWrittenText)
         lastPartialText = ""
         resetInputBoxBookkeeping()
     }
@@ -340,7 +355,7 @@ class VoiceRecognitionHandler(
             reconcileWithInputBox(ic)
             val visibleText = visibleEngineText(cleanText)
             if (visibleText.isNotEmpty()) {
-                commitFinal(ic, addPunctuation(visibleText), lastWrittenText)
+                commitFinal(ic, finalDisplayText(visibleText), lastWrittenText)
             } else {
                 Log.d(TAG, "handleSpeechResult: 内容已被外部消费，跳过提交")
             }
@@ -452,6 +467,24 @@ class VoiceRecognitionHandler(
         }
         return visible.trimStart('，', '。', '、', ',', '.', '！', '？', '；', '：', ' ', '\n')
     }
+
+    /**
+     * 写入输入框的即时文本：先按"已被外部消费"的前缀裁剪，再做字形转换。
+     * 转换后的文本同时用于记账（[lastWrittenText]）与面板显示，保证与输入框一致。
+     */
+    internal fun displayText(engineText: String): String =
+        convertForDisplay(visibleEngineText(engineText))
+
+    /**
+     * 最终提交文本：先补齐句末标点，再做字形转换。
+     * 顺序不可颠倒——问句判定依赖模型原文（简体关键词），先转繁体会导致"吗/什么"判不出来。
+     */
+    internal fun finalDisplayText(engineText: String): String =
+        convertForDisplay(addPunctuation(engineText))
+
+    /** 字形转换入口：空白/纯英文不转（OpenCC 只影响汉字，避免无谓 JNI 与字界漂移）。 */
+    private fun convertForDisplay(text: String): String =
+        if (text.isEmpty() || !CJK_CHAR_REGEX.containsMatchIn(text)) text else convertText(text)
     
     /**
      * 规整 ASR 文本：中日韩字符之间不使用空格；英文保留单词间空格，
@@ -497,7 +530,8 @@ class VoiceRecognitionHandler(
 
     private fun heuristicPunctuation(text: String): String {
         return when {
-            text.any { it in "吗呢么吧" } || text.contains("什么") || text.contains("怎么") || text.contains("为什么") || text.contains("如何") || text.contains("哪") -> "？"
+            text.any { it in QUESTION_PARTICLES } ||
+                QUESTION_PHRASES.any { text.contains(it) } -> "？"
             text.length < 4 -> "，"
             else -> "。"
         }
@@ -525,7 +559,7 @@ class VoiceRecognitionHandler(
         Log.d(TAG, "Speech result (partial): $text")
 
         // 中文去掉字符间空格，英文保留词间空格；已被外部消费的前缀（如已发送内容）不再回写
-        val cleanText = visibleEngineText(normalized)
+        val cleanText = displayText(normalized)
         if (cleanText.isEmpty()) return
         
         if (ic != null) {

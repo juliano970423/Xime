@@ -160,4 +160,56 @@ class VoiceRecognitionHandlerTest {
         assertEquals("", lastPartialText)
         assertEquals("", accumulatedText.toString())
     }
+
+    /** 造一个注入替身转换器（模拟 s2t）的 handler。 */
+    private fun handlerWithConverter(convert: (String) -> String) = VoiceRecognitionHandler(
+        context = mockContext,
+        onStateChanged = {},
+        getState = { InputUIState() },
+        getInputConnection = { mockInputConnection },
+        convertText = convert
+    )
+
+    private val fakeS2t: (String) -> String = { text ->
+        listOf(
+            "这样" to "這樣", "好吗" to "好嗎", "这是" to "這是", "什么" to "什麼",
+            "怎么" to "怎麼", "为什么" to "為什麼", "今天天气很好" to "今天天氣很好"
+        ).fold(text) { acc, (simplified, traditional) -> acc.replace(simplified, traditional) }
+    }
+
+    @Test
+    fun `test punctuation is added before glyph conversion`() {
+        // 问句判定依赖模型原文（简体），补完标点再转字形，否则"吗"已变"嗎"判不出来
+        val handler = handlerWithConverter(fakeS2t)
+        assertEquals("這樣好嗎？", handler.finalDisplayText("这样好吗"))
+        assertEquals("這是什麼？", handler.finalDisplayText("这是什么"))
+        assertEquals("怎麼回事？", handler.finalDisplayText("怎么回事"))
+        assertEquals("為什麼？", handler.finalDisplayText("为什么"))
+        assertEquals("今天天氣很好。", handler.finalDisplayText("今天天气很好"))
+    }
+
+    @Test
+    fun `test traditional question words are detected`() {
+        // 模型直出繁体时也判成问句
+        val handler = handlerWithConverter { it }
+        assertEquals("這樣好嗎？", handler.finalDisplayText("這樣好嗎"))
+        assertEquals("這是什麼？", handler.finalDisplayText("這是什麼"))
+        assertEquals("怎麼回事？", handler.finalDisplayText("怎麼回事"))
+        assertEquals("為什麼？", handler.finalDisplayText("為什麼"))
+    }
+
+    @Test
+    fun `test partial text is converted for display`() {
+        val handler = handlerWithConverter(fakeS2t)
+        assertEquals("這樣好嗎", handler.displayText("这样好吗"))
+    }
+
+    @Test
+    fun `test english text skips glyph conversion`() {
+        var calls = 0
+        val handler = handlerWithConverter { calls++; it.uppercase() }
+        assertEquals("Hello world.", handler.finalDisplayText("Hello world"))
+        assertEquals("How are you?", handler.finalDisplayText("How are you"))
+        assertEquals(0, calls)
+    }
 }

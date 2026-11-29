@@ -85,6 +85,8 @@ class VoiceRecognitionHandlerFinishTest {
             getState = { InputUIState() },
             getInputConnection = { mockInputConnection },
             onVoiceComplete = { voiceCompleteCount++ },
+            // 字形转换在本测试用恒等替身：JVM 无 native 引擎，转换行为由 VoiceRecognitionHandlerTest 覆盖
+            convertText = { it },
             managerFactory = { mockManager },
             mainHandler = mockMainHandler
         )

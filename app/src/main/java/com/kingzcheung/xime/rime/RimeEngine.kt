@@ -528,6 +528,18 @@ class RimeEngine {
         }
     }
 
+    /**
+     * 联想词简繁转换：与当前方案的 simplifier 过滤器同口径。
+     * 开关未开启、引擎未初始化或拿不到锁（部署中）时原样返回。
+     */
+    fun convertTextForOutput(text: String): String {
+        if (text.isEmpty() || !isInitialized) return text
+        return tryLocked(text) {
+            if (!nativeHasSession()) return@tryLocked text
+            nativeConvertTextForOutput(text) ?: text
+        }
+    }
+
     fun setPageSize(schemaId: String, pageSize: Int) {
         if (!isInitialized) return
         // 会写方案配置并 session->ApplySchema 重建组件（重），必须独占引擎；
@@ -830,6 +842,7 @@ class RimeEngine {
     private external fun nativeIsAsciiMode(): Boolean
     private external fun nativeSetOption(option: String, value: Boolean)
     private external fun nativeGetOption(option: String): Boolean
+    private external fun nativeConvertTextForOutput(text: String): String?
     private external fun nativeSwitchSchema(schemaId: String): Boolean
     private external fun nativeEnsureT9SchemaPatches(schemaId: String): Boolean
 

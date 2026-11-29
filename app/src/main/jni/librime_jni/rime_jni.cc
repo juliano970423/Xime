@@ -6,6 +6,9 @@
 #include <rime/dict/reverse_lookup_dictionary.h>
 #include <rime/service.h>
 #include <rime/schema.h>
+#include <rime/config.h>
+#include <rime/context.h>
+#include <rime/gear/opencc.h>
 #include <rime/dict/db_utils.h>
 #include <rime/dict/table_db.h>
 #include <rime/dict/user_db.h>
@@ -22,6 +25,9 @@
 #include <cstring>  // for strcmp
 #include <utility>  // for std::pair
 #include <ctime>    // for time
+#include <filesystem>
+#include <mutex>
+#include <unordered_map>
 #include <signal.h> // native crash 捕获
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -108,6 +114,27 @@ struct CompositionResult
     bool hasNextPage = false;
     bool hasPrevPage = false;
 };
+
+// ── 联想词简繁转换（OpenCC）──────────────────────────────────────────
+// librime 的 simplifier 只转换候选与上屏文本；联想的 ONNX/trie 结果是独立数据源，
+// 不经过该过滤链。这里按当前方案的 simplifier 配置（opencc_config / option_name）
+// 复刻同样的转换条件，供 Kotlin 侧对联想词做同口径转换。
+namespace
+{
+std::mutex g_opencc_cache_mutex;
+std::unordered_map<std::string, rime::an<rime::Opencc>> g_opencc_cache;
+
+rime::an<rime::Opencc> obtainOpencc(const std::string &config_path)
+{
+    std::lock_guard<std::mutex> lock(g_opencc_cache_mutex);
+    auto it = g_opencc_cache.find(config_path);
+    if (it != g_opencc_cache.end())
+        return it->second;
+    auto opencc = rime::New<rime::Opencc>(rime::path(config_path));
+    g_opencc_cache.emplace(config_path, opencc);
+    return opencc;
+}
+} // namespace
 
 // Rime 单例类
 class Rime
@@ -1290,6 +1317,71 @@ public:
         Bool result = rime->get_option(session_id_, option);
         LOGD("getOption: %s = %s", option, result ? "true" : "false");
         return result;
+    }
+
+    /**
+     * 联想词简繁转换：跟随当前方案 simplifier 配置里的开关（option_name）
+     * 与 opencc_config，口径与 librime 的 simplifier 过滤器一致。
+     * 开关关闭、会话不可用或 OpenCC 配置缺失时原样返回。
+     */
+    std::string convertTextForOutput(const std::string &text)
+    {
+        if (!rime || !initialized_ || !session_id_ || text.empty())
+            return text;
+        rime::an<rime::Session> session = rime::Service::instance().GetSession(session_id_);
+        if (!session)
+            return text;
+        rime::Context *context = session->context();
+        if (!context)
+            return text;
+        std::string option_name = "simplification";
+        std::string opencc_config = "t2s.json";
+        bool has_simplifier = false;
+        if (rime::Schema *schema = session->schema())
+        {
+            if (rime::Config *config = schema->config())
+            {
+                // 方案未启用 simplifier 过滤器时，候选本身就不做简繁转换，联想词也不该转
+                if (auto filters = config->GetList("engine/filters"))
+                {
+                    for (auto it = filters->begin(); it != filters->end(); ++it)
+                    {
+                        if (auto value = rime::As<rime::ConfigValue>(*it))
+                        {
+                            const std::string &name = value->str();
+                            if (name == "simplifier" || name.rfind("simplifier@", 0) == 0)
+                            {
+                                has_simplifier = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                config->GetString("simplifier/option_name", &option_name);
+                config->GetString("simplifier/opencc_config", &opencc_config);
+            }
+        }
+        if (!has_simplifier)
+            return text;
+        if (option_name.empty())
+            option_name = "simplification";
+        if (opencc_config.empty())
+            opencc_config = "t2s.json";
+        if (!context->get_option(option_name))
+            return text;
+        rime::path config_path(opencc_config);
+        if (config_path.is_relative())
+        {
+            auto &deployer = rime::Service::instance().deployer();
+            rime::path user_path = deployer.user_data_dir / "opencc" / config_path;
+            rime::path shared_path = deployer.shared_data_dir / "opencc" / config_path;
+            config_path = std::filesystem::exists(user_path) ? user_path : shared_path;
+        }
+        rime::an<rime::Opencc> opencc = obtainOpencc(config_path.to_utf8_string());
+        std::string converted;
+        if (opencc && opencc->ConvertText(text, &converted) && !converted.empty())
+            return converted;
+        return text;
     }
 
     void destroy()
@@ -2573,6 +2665,23 @@ extern "C"
         Bool result = Rime::Instance().getOption(option_ptr);
         env->ReleaseStringUTFChars(option, option_ptr);
         return result ? JNI_TRUE : JNI_FALSE;
+    }
+
+    // 联想词简繁转换（跟随当前方案 simplifier 开关）
+    JNIEXPORT jstring JNICALL
+    Java_com_kingzcheung_xime_rime_RimeEngine_nativeConvertTextForOutput(
+        JNIEnv *env,
+        jobject thiz,
+        jstring text)
+    {
+        if (!text)
+            return nullptr;
+        const char *text_ptr = env->GetStringUTFChars(text, nullptr);
+        if (!text_ptr)
+            return nullptr;
+        std::string converted = Rime::Instance().convertTextForOutput(std::string(text_ptr));
+        env->ReleaseStringUTFChars(text, text_ptr);
+        return env->NewStringUTF(converted.c_str());
     }
 
     // 销毁引擎

@@ -6,6 +6,7 @@ import com.kingzcheung.xime.association.AssociationManager
 import com.kingzcheung.xime.association.AssociationService
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.plugin.ExtensionManager
+import com.kingzcheung.xime.rime.RimeEngine
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.util.FileLogger
 import kotlinx.coroutines.CoroutineScope
@@ -152,11 +153,14 @@ class PredictionManager(
                 }
                 
                 val candidates = AssociationManager.predict(contextText, MAX_ASSOCIATION_COUNT)
+                val results = withContext(Dispatchers.Default) {
+                    candidates.map { convertForOutput(it.text) }
+                }
 
                 withContext(Dispatchers.Main) {
                     // 代际过期说明上下文已被退格/清空修改，丢弃过期结果避免候选栏闪动
                     if (epoch == requestEpoch) {
-                        onPredictionResult(candidates.map { it.text })
+                        onPredictionResult(results)
                     }
                 }
             } catch (e: Exception) {
@@ -200,10 +204,16 @@ class PredictionManager(
             }
             
             val candidates = AssociationManager.predict(text, limit)
-            candidates.map { it.text }
+            withContext(Dispatchers.Default) {
+                candidates.map { convertForOutput(it.text) }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Chinese association failed", e)
             emptyList()
         }
     }
+
+    /** 联想词跟随当前方案简繁开关（与 librime simplifier 同口径）；英文联想不转换。 */
+    private fun convertForOutput(text: String): String =
+        if (RimeEngine.isInitialized()) RimeEngine.getInstance().convertTextForOutput(text) else text
 }

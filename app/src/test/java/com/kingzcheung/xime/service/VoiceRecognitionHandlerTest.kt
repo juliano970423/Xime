@@ -171,9 +171,15 @@ class VoiceRecognitionHandlerTest {
     )
 
     private val fakeS2t: (String) -> String = { text ->
+        // 顺序敏感：先长词后短词，否则"为什么"会先被"什么"替换成"為什麼"
         listOf(
-            "这样" to "這樣", "好吗" to "好嗎", "这是" to "這是", "什么" to "什麼",
-            "怎么" to "怎麼", "为什么" to "為什麼", "今天天气很好" to "今天天氣很好"
+            "为什么" to "為什麼",
+            "今天天气很好" to "今天天氣很好",
+            "什么" to "什麼",
+            "怎么" to "怎麼",
+            "这样" to "這樣",
+            "这是" to "這是",
+            "好吗" to "好嗎"
         ).fold(text) { acc, (simplified, traditional) -> acc.replace(simplified, traditional) }
     }
 

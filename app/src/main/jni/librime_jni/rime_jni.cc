@@ -1320,9 +1320,9 @@ public:
     }
 
     /**
-     * 联想词简繁转换：跟随当前方案 simplifier 配置里的开关（option_name）
-     * 与 opencc_config，口径与 librime 的 simplifier 过滤器一致。
-     * 开关关闭、会话不可用或 OpenCC 配置缺失时原样返回。
+     * 联想词简繁转换：按当前方案 engine/filters 里启用的 simplifier 过滤器逐级转换，
+     * 口径与 librime 的 simplifier 一致（命名空间、option_name、opencc_config 取值相同）。
+     * 方案未配置 simplifier、开关关闭、会话不可用或 OpenCC 配置缺失时原样返回。
      */
     std::string convertTextForOutput(const std::string &text)
     {
@@ -1332,56 +1332,55 @@ public:
         if (!session)
             return text;
         rime::Context *context = session->context();
-        if (!context)
+        rime::Schema *schema = session->schema();
+        rime::Config *config = schema ? schema->config() : nullptr;
+        if (!context || !config)
             return text;
-        std::string option_name = "simplification";
-        std::string opencc_config = "t2s.json";
-        bool has_simplifier = false;
-        if (rime::Schema *schema = session->schema())
+        rime::an<rime::ConfigList> filters = config->GetList("engine/filters");
+        if (!filters)
+            return text;
+        std::string result = text;
+        for (auto it = filters->begin(); it != filters->end(); ++it)
         {
-            if (rime::Config *config = schema->config())
+            rime::an<rime::ConfigValue> value = rime::As<rime::ConfigValue>(*it);
+            if (!value)
+                continue;
+            const std::string &name = value->str();
+            if (name != "simplifier" && name.rfind("simplifier@", 0) != 0)
+                continue;
+            // 与 librime 一致：未写 @ 时命名空间为 simplifier，写了则取 @ 后的别名
+            const std::string name_space =
+                (name == "simplifier") ? "simplifier" : name.substr(11);
+            std::string option_name;
+            std::string opencc_config;
+            config->GetString(name_space + "/option_name", &option_name);
+            // emoji 等符号类简化器不作用于联想词，避免把词语转成表情
+            if (option_name == "emoji")
+                continue;
+            if (option_name.empty())
+                option_name = "simplification";
+            if (!context->get_option(option_name))
+                continue;
+            config->GetString(name_space + "/opencc_config", &opencc_config);
+            if (opencc_config.empty())
+                opencc_config = "t2s.json";
+            if (opencc_config == "emoji.json")
+                continue;
+            rime::path config_path(opencc_config);
+            if (config_path.is_relative())
             {
-                // 方案未启用 simplifier 过滤器时，候选本身就不做简繁转换，联想词也不该转
-                if (auto filters = config->GetList("engine/filters"))
-                {
-                    for (auto it = filters->begin(); it != filters->end(); ++it)
-                    {
-                        if (auto value = rime::As<rime::ConfigValue>(*it))
-                        {
-                            const std::string &name = value->str();
-                            if (name == "simplifier" || name.rfind("simplifier@", 0) == 0)
-                            {
-                                has_simplifier = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                config->GetString("simplifier/option_name", &option_name);
-                config->GetString("simplifier/opencc_config", &opencc_config);
+                auto &deployer = rime::Service::instance().deployer();
+                rime::path user_path = deployer.user_data_dir / "opencc" / config_path;
+                rime::path shared_path = deployer.shared_data_dir / "opencc" / config_path;
+                config_path = std::filesystem::exists(user_path) ? user_path : shared_path;
             }
+            // 锁定版本的 rime::path 无 to_utf8_string()，u8string() 即 UTF-8
+            rime::an<rime::Opencc> opencc = obtainOpencc(config_path.u8string());
+            std::string converted;
+            if (opencc && opencc->ConvertText(result, &converted) && !converted.empty())
+                result = converted;
         }
-        if (!has_simplifier)
-            return text;
-        if (option_name.empty())
-            option_name = "simplification";
-        if (opencc_config.empty())
-            opencc_config = "t2s.json";
-        if (!context->get_option(option_name))
-            return text;
-        rime::path config_path(opencc_config);
-        if (config_path.is_relative())
-        {
-            auto &deployer = rime::Service::instance().deployer();
-            rime::path user_path = deployer.user_data_dir / "opencc" / config_path;
-            rime::path shared_path = deployer.shared_data_dir / "opencc" / config_path;
-            config_path = std::filesystem::exists(user_path) ? user_path : shared_path;
-        }
-        rime::an<rime::Opencc> opencc = obtainOpencc(config_path.to_utf8_string());
-        std::string converted;
-        if (opencc && opencc->ConvertText(text, &converted) && !converted.empty())
-            return converted;
-        return text;
+        return result;
     }
 
     void destroy()

@@ -154,7 +154,8 @@ class PredictionManager(
                 
                 val candidates = AssociationManager.predict(contextText, MAX_ASSOCIATION_COUNT)
                 val results = withContext(Dispatchers.Default) {
-                    candidates.map { convertForOutput(it.text) }
+                    // 简繁转换后可能出现同形重复（后/後），去重避免候选栏重复项
+                    candidates.map { convertForOutput(it.text) }.distinct()
                 }
 
                 withContext(Dispatchers.Main) {
@@ -205,7 +206,7 @@ class PredictionManager(
             
             val candidates = AssociationManager.predict(text, limit)
             withContext(Dispatchers.Default) {
-                candidates.map { convertForOutput(it.text) }
+                candidates.map { convertForOutput(it.text) }.distinct()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Chinese association failed", e)

@@ -3,6 +3,7 @@ package com.kingzcheung.xime.ui.menubar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -51,6 +53,8 @@ import com.kingzcheung.xime.ui.keyboard.WIDE_CONTAINER_WIDTH
 @Composable
 fun ToolbarCustomizeView(
     toolbarButtons: List<String>,
+    toolbarArrangement: String = "end",
+    schemaSwitchNames: List<String> = emptyList(),
     pluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
     isSttEnabled: Boolean = true,
     keyTextColor: Color,
@@ -58,6 +62,7 @@ fun ToolbarCustomizeView(
     accentColor: Color,
     keyBgColor: Color,
     onUpdateToolbarButtons: ((List<String>) -> Unit)?,
+    onUpdateToolbarArrangement: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     bottomPaddingDp: Int = 0,
     modifier: Modifier = Modifier
@@ -159,6 +164,56 @@ fun ToolbarCustomizeView(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // 排列方式（靠右 / 平均分配）与可放上工具栏的方案开关
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = tr(R.string.s_gongjuliepai),
+                color = keyTextColor.copy(alpha = 0.7f),
+                fontSize = 12.sp,
+            )
+            val evenly = toolbarArrangement == "evenly"
+            ToolbarChip(
+                text = tr(R.string.s_kaoyou),
+                selected = !evenly,
+                textColor = keyTextColor,
+                containerColor = iconButtonContainer,
+                selectedColor = accentColor,
+            ) { onUpdateToolbarArrangement?.invoke("end") }
+            ToolbarChip(
+                text = tr(R.string.s_pingjunfenpei),
+                selected = evenly,
+                textColor = keyTextColor,
+                containerColor = iconButtonContainer,
+                selectedColor = accentColor,
+            ) { onUpdateToolbarArrangement?.invoke("evenly") }
+
+            if (schemaSwitchNames.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = tr(R.string.s_fangankaiguan),
+                    color = keyTextColor.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                )
+                schemaSwitchNames.forEach { name ->
+                    val item = ToolbarButtonItem.SchemeSwitch(name)
+                    ToolbarChip(
+                        text = name,
+                        selected = item.id in enabledIds,
+                        textColor = keyTextColor,
+                        containerColor = iconButtonContainer,
+                        selectedColor = accentColor,
+                    ) { toggleButton(item) }
                 }
             }
         }
@@ -290,6 +345,33 @@ private fun ToolbarToggleItem(
             color = keyTextColor.copy(alpha = 0.8f),
             lineHeight = 1.sp,
             maxLines = 1
+        )
+    }
+}
+
+/** 定制页的胶囊选项（排列方式 / 方案开关）。 */
+@Composable
+private fun ToolbarChip(
+    text: String,
+    selected: Boolean,
+    textColor: Color,
+    containerColor: Color,
+    selectedColor: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) selectedColor else containerColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color.White else textColor,
+            fontSize = 12.sp,
+            maxLines = 1,
         )
     }
 }

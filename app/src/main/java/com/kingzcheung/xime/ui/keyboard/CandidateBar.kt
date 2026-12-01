@@ -133,6 +133,8 @@ fun CandidateBar(
     @SuppressLint("ModifierParameter") modifier: Modifier = Modifier,
     isFloatingMode: Boolean = false,
     isVoiceSticky: Boolean = false,
+    /** 工具栏排列：end（靠右，默认）/ evenly（平均分配）。 */
+    toolbarArrangement: String = "end",
     voiceAmplitude: Float = 0f,
     voiceSpectrum: FloatArray = FloatArray(16),
     voiceRecognitionState: RecognitionState = RecognitionState.IDLE,
@@ -559,12 +561,16 @@ fun CandidateBar(
                     // 显示内联建议时隐藏工具栏按钮区，把宽度让给建议；logo 与
                     // 收起按钮保留，退格回到 idle 时的状态感知不变
                     if (inlineSuggestions.isEmpty()) {
+                        val evenly = toolbarArrangement == "evenly"
                         Row(
                             modifier = Modifier
                                 .weight(1f, fill = true)
-                                .horizontalScroll(rememberScrollState()),
+                                .then(
+                                    if (evenly) Modifier
+                                    else Modifier.horizontalScroll(rememberScrollState())
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = if (evenly) Arrangement.SpaceEvenly else Arrangement.End,
                         ) {
                             if (toolbarActions.isNotEmpty()) {
                                 toolbarActions.forEach { action ->
@@ -572,8 +578,10 @@ fun CandidateBar(
                                     val isPressed by interactionSource.collectIsPressedAsState()
                                     Box(
                                         modifier = Modifier
+                                            // 平均分配：每颗按钮等宽；靠右：固定按钮尺寸 + 可横向滚动
+                                            .then(if (evenly) Modifier.weight(1f).height(IconButtonSize) else Modifier)
                                             .padding(horizontal = 5.dp)
-                                            .size(IconButtonSize)
+                                            .then(if (evenly) Modifier else Modifier.size(IconButtonSize))
                                             // 工具栏在 horizontalScroll 内：用 tolerantClick 容忍轻点的小位移，
                                             // 避免 ROM 手势判定吃掉点击（与候选条目同因）
                                             .tolerantClick(
@@ -587,6 +595,7 @@ fun CandidateBar(
                                             item = action.item,
                                             tint = if (isPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint,
                                             modifier = Modifier.size(IconButtonGlyphSize),
+                                            textOverride = action.label,
                                         )
                                     }
                                 }

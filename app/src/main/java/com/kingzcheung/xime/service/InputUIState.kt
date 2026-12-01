@@ -56,6 +56,10 @@ data class InputUIState(
     val toolbarButtons: List<String> = ToolbarButton.DEFAULT_VISIBLE.map { it.id },
     /** 已启用插件声明的工具栏按钮（候选池）。渲染时与内置按钮合并，插件禁用/卸载后自动不显示。 */
     val toolbarPluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
+    /** 工具栏排列：end（靠右，默认）/ evenly（平均分配）。 */
+    val toolbarArrangement: String = "end",
+    /** 当前方案可放上工具栏的开关名（含无 states 的开关，供定制列表使用）。 */
+    val schemaSwitchNames: List<String> = emptyList(),
     val isCompact: Boolean = false,
     val isFloatingMode: Boolean = false,
     val floatingOffsetX: Int = 0,

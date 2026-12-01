@@ -436,9 +436,26 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         service.serviceScope.launch(service.keyProcessingDispatcher) {
             val schemaId = service.rimeEngine.getCurrentSchema()
             val switches = loadSchemaSwitches(schemaId)
+            // 工具栏可用开关名：包含无 states 的开关（如 t2tw），供工具列定制列表使用
+            val names = SchemaManager.getSchemaSwitchNames(service, schemaId)
             withContext(Dispatchers.Main) {
-                service.uiState.value = service.uiState.value.copy(schemaSwitches = switches)
+                service.uiState.value = service.uiState.value.copy(
+                    schemaSwitches = switches,
+                    schemaSwitchNames = names,
+                )
             }
+        }
+    }
+
+    /** 工具栏上的方案开关按钮：按 option 名直接切换并持久化（不依赖 switches 列表里的 states）。 */
+    internal fun toggleSchemaOption(option: String) {
+        if (option.isBlank()) return
+        service.serviceScope.launch(service.keyProcessingDispatcher) {
+            val newValue = !service.rimeEngine.getOption(option)
+            service.rimeEngine.setOption(option, newValue)
+            persistSchemaOption(option, newValue)
+            service.updateUI()
+            refreshSchemaSwitches()
         }
     }
 

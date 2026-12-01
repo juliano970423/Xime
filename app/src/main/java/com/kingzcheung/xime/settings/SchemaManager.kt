@@ -623,6 +623,28 @@ object SchemaManager {
     }
 
     /**
+     * 方案 switches 里可放上工具列的开关名（含没有 states 的开关，如 `t2tw`）。
+     * 多选一开关（只写 options、不写 name）不在此列——仍走方案开关面板。
+     */
+    fun getSchemaSwitchNames(context: Context, schemaId: String): List<String> {
+        if (schemaId.isEmpty()) return emptyList()
+        val file = File(getRimeDir(context), "$schemaId.schema.yaml")
+        if (!file.exists()) return emptyList()
+        return try {
+            val text = file.readText().trimStart('\uFEFF')
+            val block = extractSwitchesBlock(text) ?: return emptyList()
+            val listNode = yaml.parseToYamlNode(block) as? YamlList ?: return emptyList()
+            listNode.items.mapNotNull { item ->
+                val name = ((item as? YamlMap)?.get("name") as? YamlScalar)?.content
+                name?.takeIf { it.isNotBlank() && it != "ascii_mode" }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse switch names for $schemaId: ${e.message}", e)
+            emptyList()
+        }
+    }
+
+    /**
      * 方案是否声明默认英文（`switches` 中 `ascii_mode` 的 `reset: 1`）。
      *
      * 纯英文方案靠这个标记在切换方案/新输入会话时保持英文；

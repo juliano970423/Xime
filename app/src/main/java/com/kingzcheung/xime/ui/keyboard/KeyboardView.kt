@@ -438,6 +438,7 @@ fun KeyboardView(
                 // 候选栏图片候选的缩略图文件（不存在返回 null → 渲染占位图标）
                 clipboardImageFileOf = { item -> viewModel.clipboardManager.imageFileOf(item) },
                 isVoiceSticky = state.voiceSticky,
+                toolbarArrangement = state.toolbarArrangement,
                 voiceAmplitude = voiceAmplitudeState.value,
                 voiceSpectrum = voiceSpectrumState.value,
                 voiceRecognitionState = state.voiceRecognitionState,
@@ -463,6 +464,7 @@ fun KeyboardView(
                     ) {
                         return@mapNotNull null
                     }
+                    var switchLabel = ""
                     val onClick: () -> Unit = when (item) {
                         is ToolbarButtonItem.Builtin -> when (item.button) {
                             ToolbarButton.EMOJI -> ({ viewModel.showOverlay(OverlayRoute.Emoji) })
@@ -493,11 +495,17 @@ fun KeyboardView(
                                 callbacks.onOpenToolPanel?.invoke(item.pluginId)
                             }
                         })
+                        is ToolbarButtonItem.SchemeSwitch -> {
+                            val def = state.schemaSwitches.firstOrNull { it.name == item.option }
+                            switchLabel = def?.states?.getOrNull(def.currentIndex)?.takeIf { it.isNotBlank() }
+                                ?: item.option
+                            ({ callbacks.onToggleSchemaOption?.invoke(item.option) })
+                        }
                     }
-                    ToolbarAction(item) {
+                    ToolbarAction(item, {
                         onHapticFeedback?.invoke()
                         onClick()
-                    }
+                    }, label = switchLabel)
                 },
                 visuals = CandidateBarVisuals(
                     backgroundColor = Color.Transparent,
@@ -1497,6 +1505,9 @@ fun KeyboardView(
                     )
                     is OverlayRoute.ToolbarCustomize -> ToolbarCustomizeView(
                         toolbarButtons = state.toolbarButtons,
+                        toolbarArrangement = state.toolbarArrangement,
+                        schemaSwitchNames = state.schemaSwitchNames,
+                        onUpdateToolbarArrangement = callbacks.onUpdateToolbarArrangement,
                         pluginButtons = state.toolbarPluginButtons,
                         isSttEnabled = state.isSttEnabled,
                         keyTextColor = keyTextColor,

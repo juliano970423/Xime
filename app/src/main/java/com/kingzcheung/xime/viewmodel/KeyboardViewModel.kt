@@ -56,6 +56,8 @@ data class KeyboardUiState(
     val currentSchemaId: String = "",
     val schemas: List<SchemaInfo> = emptyList(),
     val schemaSwitches: List<SchemaSwitchUiState> = emptyList(),
+    /** 当前方案可放上工具栏的开关名（含无 states 的开关）。 */
+    val schemaSwitchNames: List<String> = emptyList(),
     val enterKeyText: String = tr(R.string.s_fasong),
     val isDarkTheme: Boolean = false,
     val darkMode: Int = 2,
@@ -77,6 +79,8 @@ data class KeyboardUiState(
     val voiceRecognizedText: String = "",
     val isSttEnabled: Boolean = true,
     val toolbarButtons: List<String> = ToolbarButton.DEFAULT_VISIBLE.map { it.id },
+    /** 工具栏排列：end（靠右，默认）/ evenly（平均分配）。 */
+    val toolbarArrangement: String = "end",
     /** 已启用插件声明的工具栏按钮（候选池），渲染时与内置按钮合并。 */
     val toolbarPluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
     val isCalculatorMode: Boolean = false,

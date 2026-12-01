@@ -76,5 +76,7 @@ fun isBuiltinToolbarButtonAvailable(
 
 data class ToolbarAction(
     val item: ToolbarButtonItem,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    /** 文字按钮（方案开关）的显示文案，随开关状态变化。 */
+    val label: String = "",
 )

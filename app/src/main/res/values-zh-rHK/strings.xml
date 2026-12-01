@@ -1214,6 +1214,9 @@
 
     <string name="s_weiqidong">未啟動</string>
     <string name="s_weilianjiedaoshebei">未連線到裝置</string>
+    <string name="s_gongjuliepai">工具列排列</string>
+    <string name="s_kaoyou">靠右</string>
+    <string name="s_pingjunfenpei">平均分配</string>
     <string name="s_congwenjiandaorumoxing">從檔案匯入模型</string>
     <string name="s_daorumoxingshuoming">支援 .zip / .tar.bz2，包內需含 encoder / decoder / joiner 的 .onnx 與 tokens 詞表</string>
     <string name="s_xuanzewenjian">選擇檔案</string>

@@ -41,6 +41,8 @@ data class KeyboardCallbacks(
     val onSettings: (() -> Unit)? = null,
     val onSwitchSchema: ((String) -> Unit)? = null,
     val onToggleSchemaSwitch: ((SchemaSwitchUiState) -> Unit)? = null,
+    /** 工具栏方案开关按钮：按 option 名直接切换（含无 states 的开关）。 */
+    val onToggleSchemaOption: ((String) -> Unit)? = null,
     val onHideKeyboard: (() -> Unit)? = null,
     val onSwitchKeyboard: (() -> Unit)? = null,
     val onToolbarEditingAction: ((String) -> Unit)? = null,
@@ -52,6 +54,8 @@ data class KeyboardCallbacks(
     val onCursorMove: ((Int) -> Unit)? = null,
     val onGestureAction: ((GestureAction, String) -> Unit)? = null,
     val onUpdateToolbarButtons: ((List<String>) -> Unit)? = null,
+    /** 工具栏排列切换：end / evenly。 */
+    val onUpdateToolbarArrangement: ((String) -> Unit)? = null,
     /**
      * 插件工具栏按钮点击（manifest 声明的 action，如 open_panel）触发。
      * 宿主据此打开对应插件的通用面板。

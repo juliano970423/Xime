@@ -27,6 +27,8 @@ fun ToolbarButtonIcon(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
     fontSize: TextUnit = 16.sp,
+    /** 方案开关等文字按钮的显示文案覆盖（不传则用 item.label）。 */
+    textOverride: String? = null,
 ) {
     when (item) {
         is ToolbarButtonItem.Builtin -> Icon(
@@ -35,6 +37,16 @@ fun ToolbarButtonIcon(
             tint = tint,
             modifier = modifier,
         )
+        is ToolbarButtonItem.SchemeSwitch -> Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = textOverride?.takeIf { it.isNotBlank() } ?: item.label,
+                color = tint,
+                fontSize = fontSize,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
         is ToolbarButtonItem.Plugin -> {
             val context = LocalContext.current
             val icon = item.icon

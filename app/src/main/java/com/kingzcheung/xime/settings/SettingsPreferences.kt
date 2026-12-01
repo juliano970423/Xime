@@ -117,6 +117,26 @@ object SettingsPreferences {
         getPrefs(context).edit().putString(KEY_TOOLBAR_BUTTONS, buttons.joinToString(",")).apply()
     }
 
+    private const val KEY_TOOLBAR_ARRANGEMENT = "toolbar_arrangement"
+
+    /** 工具栏排列：靠右（默认，原行为）/ 平均分配。 */
+    const val TOOLBAR_ARRANGEMENT_END = "end"
+    const val TOOLBAR_ARRANGEMENT_EVENLY = "evenly"
+
+    fun getToolbarArrangement(context: Context): String =
+        getPrefs(context).getString(KEY_TOOLBAR_ARRANGEMENT, TOOLBAR_ARRANGEMENT_END)
+            ?.takeIf { it == TOOLBAR_ARRANGEMENT_EVENLY }
+            ?: TOOLBAR_ARRANGEMENT_END
+
+    fun setToolbarArrangement(context: Context, value: String) {
+        getPrefs(context).edit()
+            .putString(
+                KEY_TOOLBAR_ARRANGEMENT,
+                if (value == TOOLBAR_ARRANGEMENT_EVENLY) TOOLBAR_ARRANGEMENT_EVENLY else TOOLBAR_ARRANGEMENT_END,
+            )
+            .apply()
+    }
+
 
     private const val KEY_SCHEMA_IMPORT_WARNING_DISMISSED = "schema_import_warning_dismissed"
 

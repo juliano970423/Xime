@@ -167,6 +167,7 @@ internal fun rememberImeKeyboardCallbacks(
             onSettings = { service.schemaController.openSettings() },
             onSwitchSchema = { schemaId -> service.schemaController.switchSchema(schemaId) },
             onToggleSchemaSwitch = { sw -> service.sessionController.toggleSchemaSwitch(sw) },
+            onToggleSchemaOption = { option -> service.sessionController.toggleSchemaOption(option) },
             onHideKeyboard = { service.hideKeyboard() },
             onSwitchKeyboard = {
                 val imm = service.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
@@ -252,6 +253,10 @@ internal fun rememberImeKeyboardCallbacks(
             onUpdateToolbarButtons = { buttons ->
                 SettingsPreferences.setToolbarButtons(service, buttons)
                 service.uiState.value = service.uiState.value.copy(toolbarButtons = buttons)
+            },
+            onUpdateToolbarArrangement = { value ->
+                SettingsPreferences.setToolbarArrangement(service, value)
+                service.uiState.value = service.uiState.value.copy(toolbarArrangement = value)
             },
             onOpenToolPanel = { pluginId -> service.openToolPanel(pluginId) },
             onToolPanelClose = { service.closeToolPanel() },

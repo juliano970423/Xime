@@ -25,6 +25,26 @@ sealed class ToolbarButtonItem {
         val pluginId: String,
         val action: String,
     ) : ToolbarButtonItem()
+
+    /**
+     * 方案开关按钮（如简繁/全半角）：id = `switch:<option>`。
+     * 显示文案由当前开关状态决定（见 `SchemaSwitchUiState`），缺状态时退化为 option 名。
+     */
+    data class SchemeSwitch(
+        val option: String,
+        override val label: String = option,
+    ) : ToolbarButtonItem() {
+        override val id: String get() = "$ID_PREFIX$option"
+
+        companion object {
+            const val ID_PREFIX = "switch:"
+
+            fun fromId(id: String): SchemeSwitch? =
+                id.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { SchemeSwitch(it) }
+        }
+    }
 }
 
 /**
@@ -36,4 +56,5 @@ fun resolveToolbarButtonItem(
     pluginItems: List<ToolbarButtonItem.Plugin>,
 ): ToolbarButtonItem? =
     ToolbarButton.fromId(id)?.let { ToolbarButtonItem.Builtin(it) }
+        ?: ToolbarButtonItem.SchemeSwitch.fromId(id)
         ?: pluginItems.find { it.id == id }

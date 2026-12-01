@@ -17,16 +17,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,8 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import com.kingzcheung.xime.model.ModelManager
 import com.kingzcheung.xime.speech.AsrBackendFactory
+import com.kingzcheung.xime.speech.AsrModelImporter
 import com.kingzcheung.xime.speech.AsrModelManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -59,6 +67,8 @@ internal fun OfflineModelCard(
     val modelManager = remember { AsrModelManager(context) }
 
     var showModelPicker by remember { mutableStateOf(false) }
+    // 本地导入模型后用它触发模型清单重算
+    var refreshKey by remember { mutableIntStateOf(0) }
 
     // 模型清单来自「模型中心」远程索引；进入本页时确保索引已加载，
     // 并订阅 StateFlow，索引返回后自动重组刷新可选项
@@ -70,7 +80,7 @@ internal fun OfflineModelCard(
     }
 
     // 生效模型：用户所选（已安装）优先，否则回退到首个已安装模型；未下载任何模型时为 null
-    val models = remember(indexedModels) { modelManager.getAsrModels() }
+    val models = remember(indexedModels, refreshKey) { modelManager.getAsrModels() }
     val installedModels = models.filter { modelManager.isModelInstalled(it.id) }
     val model = modelManager.getSelectedModelInfo()
     val downloaded = model != null
@@ -204,7 +214,9 @@ internal fun OfflineModelCard(
                             SettingsChoiceOption(
                                 id = it.id,
                                 title = it.name,
-                                subtitle = "${it.size} · ${it.language}"
+                                subtitle = listOf(it.size, it.language)
+                                    .filter { part -> part.isNotBlank() }
+                                    .joinToString(" · ")
                             )
                         },
                     selectedId = model?.id,
@@ -219,6 +231,102 @@ internal fun OfflineModelCard(
                     },
                     onDismiss = { showModelPicker = false }
                 )
+            }
+        }
+    }
+
+    // 从文件导入模型：本地 zip / tar.bz2，导入后立即参与模型清单
+    LocalModelImportCard(
+        modifier = Modifier.padding(top = 12.dp),
+        onImported = { refreshKey++ },
+    )
+}
+
+/** 「从文件导入模型」卡片：支持 .zip / .tar.bz2，含 encoder/decoder/joiner onnx 与 tokens 词表。 */
+@Composable
+private fun LocalModelImportCard(
+    modifier: Modifier = Modifier,
+    onImported: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf(false) }
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null || importing) return@rememberLauncherForActivityResult
+        importing = true
+        scope.launch {
+            val name = AsrModelImporter.queryDisplayName(context, uri)
+            val result = AsrModelImporter.import(context, uri, name)
+            importing = false
+            when (result) {
+                is AsrModelImporter.Result.Success -> {
+                    Toast.makeText(context, tr(R.string.s_moxingdaoruchenggong), Toast.LENGTH_SHORT).show()
+                    onImported()
+                }
+                is AsrModelImporter.Result.Failure -> {
+                    Toast.makeText(
+                        context,
+                        tr(R.string.s_moxingdaorushibai, result.message),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Icon(
+                        Icons.Default.UploadFile,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp).size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tr(R.string.s_congwenjiandaorumoxing),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = tr(R.string.s_daorumoxingshuoming),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (importing) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = tr(R.string.s_zhengzaidaoru),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                OutlinedButton(
+                    onClick = { launcher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(tr(R.string.s_xuanzewenjian))
+                }
             }
         }
     }

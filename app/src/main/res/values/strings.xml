@@ -1217,4 +1217,10 @@
 
     <string name="s_weiqidong">未启动</string>
     <string name="s_weilianjiedaoshebei">未连接到设备</string>
+    <string name="s_congwenjiandaorumoxing">从文件导入模型</string>
+    <string name="s_daorumoxingshuoming">支持 .zip / .tar.bz2，包内需含 encoder / decoder / joiner 的 .onnx 与 tokens 词表</string>
+    <string name="s_xuanzewenjian">选择文件</string>
+    <string name="s_zhengzaidaoru">正在导入模型…</string>
+    <string name="s_moxingdaoruchenggong">模型导入成功</string>
+    <string name="s_moxingdaorushibai">模型导入失败：%1$s</string>
 </resources>

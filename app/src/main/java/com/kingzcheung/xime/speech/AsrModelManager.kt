@@ -26,9 +26,6 @@ class AsrModelManager(private val context: Context) {
         private const val PREFS_NAME = "asr_model"
         private const val KEY_SELECTED_MODEL = "selected_model"
 
-        /** 词表文件名（与 [com.kingzcheung.xime.service.AsrInferenceService] 的加载判定一致）。 */
-        private const val TOKENS_FILE = "tokens.txt"
-
         /** 把索引里的 ModelInfo 转换为 ASR 专用模型信息（文件映射按 id 查注册表）。 */
         private fun toAsrModelInfo(info: com.kingzcheung.xime.model.ModelInfo): AsrModelInfo {
             val version = info.resolvedVersion()
@@ -61,7 +58,8 @@ class AsrModelManager(private val context: Context) {
             files = files,
             encoderFile = encoderFile,
             decoderFile = decoderFile,
-            joinerFile = joinerFile
+            joinerFile = joinerFile,
+            tokensFile = tokensFile
         )
 
         /** 注册表定义顺序（内置模型优先）；索引新增、注册表未知的模型排在最后。 */
@@ -96,6 +94,10 @@ class AsrModelManager(private val context: Context) {
         val encoderFile: String = "",
         val decoderFile: String = "",
         val joinerFile: String = "",
+        /** 词表文件名：本地导入可用 tokens_traditional.txt（模型直出繁体）。 */
+        val tokensFile: String = "tokens.txt",
+        /** 是否来自「从文件导入」（无索引条目，删除走本地目录）。 */
+        val isLocalImport: Boolean = false,
         val needsAutoPunctuation: Boolean = true
     )
 
@@ -106,12 +108,40 @@ class AsrModelManager(private val context: Context) {
     fun getAsrModels(): List<AsrModelInfo> {
         val fromIndex = ModelManager.getModelsByCategory(ModelCategory.ASR)
             .map { toAsrModelInfo(it) }
-        if (fromIndex.isEmpty()) return AsrModelRegistry.profiles.map { it.toAsrModelInfo() }
-        val indexedIds = fromIndex.map { it.id }.toSet()
-        val builtInOnly = AsrModelRegistry.profiles
-            .filter { it.id !in indexedIds }
-            .map { it.toAsrModelInfo() }
-        return fromIndex + builtInOnly
+        val base = if (fromIndex.isEmpty()) {
+            AsrModelRegistry.profiles.map { it.toAsrModelInfo() }
+        } else {
+            val indexedIds = fromIndex.map { it.id }.toSet()
+            val builtInOnly = AsrModelRegistry.profiles
+                .filter { it.id !in indexedIds }
+                .map { it.toAsrModelInfo() }
+            fromIndex + builtInOnly
+        }
+        // 本地导入模型（profile.json）始终参与清单：:asr 进程没有远程索引也能解析文件角色
+        val local = AsrModelImporter.listLocalModels(context).map { (id, profile) ->
+            toLocalAsrModelInfo(id, profile)
+        }
+        return (base + local).distinctBy { it.id }
+    }
+
+    /** 本地导入模型 → 统一模型信息（语言/大小只有展示用途）。 */
+    private fun toLocalAsrModelInfo(modelId: String, profile: AsrModelImporter.LocalProfile): AsrModelInfo {
+        val dir = ModelStorage.getModelDir(context, modelId)
+        val sizeMb = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1024.0 / 1024.0
+        return AsrModelInfo(
+            id = modelId,
+            name = profile.name.ifBlank { modelId },
+            description = "本地导入",
+            language = "",
+            size = String.format(java.util.Locale.US, "%.1fMB", sizeMb),
+            downloadUrl = "",
+            files = listOf(profile.encoderFile, profile.decoderFile, profile.joinerFile, profile.tokensFile),
+            encoderFile = profile.encoderFile,
+            decoderFile = profile.decoderFile,
+            joinerFile = profile.joinerFile,
+            tokensFile = profile.tokensFile,
+            isLocalImport = true,
+        )
     }
 
     /** 所有 ASR 模型 id，用于判断某个 id 是否为已知 ASR 模型。 */
@@ -126,6 +156,7 @@ class AsrModelManager(private val context: Context) {
      */
     fun getModelInfo(modelId: String): AsrModelInfo =
         getAsrModels().find { it.id == modelId }
+            ?: AsrModelImporter.readProfile(context, modelId)?.let { toLocalAsrModelInfo(modelId, it) }
             ?: AsrModelRegistry.profileOrDefault(modelId).toAsrModelInfo()
 
     /**
@@ -137,7 +168,7 @@ class AsrModelManager(private val context: Context) {
         val dir = ModelStorage.getModelDir(context, modelId)
         if (!dir.isDirectory) return false
         val info = getModelInfo(modelId)
-        return listOf(info.encoderFile, info.decoderFile, info.joinerFile, TOKENS_FILE)
+        return listOf(info.encoderFile, info.decoderFile, info.joinerFile, info.tokensFile)
             .all { name -> findFile(dir, name)?.let { it.exists() && it.length() > 0 } == true }
     }
 

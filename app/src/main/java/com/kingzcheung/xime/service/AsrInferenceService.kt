@@ -192,7 +192,7 @@ class AsrInferenceService : Service() {
             val encoder = File(dir, info.encoderFile)
             val decoder = File(dir, info.decoderFile)
             val joiner = File(dir, info.joinerFile)
-            val tokens = File(dir, "tokens.txt")
+            val tokens = File(dir, info.tokensFile)
             if (!encoder.exists() || !decoder.exists() || !joiner.exists() || !tokens.exists()) {
                 Log.e(TAG, "ASR model files incomplete in $modelDir")
                 return 0L

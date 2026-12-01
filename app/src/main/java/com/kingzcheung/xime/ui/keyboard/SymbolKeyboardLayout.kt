@@ -21,17 +21,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.widthimport androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,6 +62,10 @@ fun SymbolKeyboardLayout(
     modifier: Modifier = Modifier,
     /** 分类 tab 切换与返回按钮的振动钩子（符号点击/删除经 onSelect 由调用方统一振动）。 */
     onHapticFeedback: (() -> Unit)? = null,
+    /** 符号页是否锁定：锁定后选完符号不自动返回；默认不锁定（一次性）。 */
+    locked: Boolean = false,
+    /** 切换锁定状态（右侧「锁定」按钮）。 */
+    onToggleLock: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isTablet = isTablet()
@@ -89,7 +87,6 @@ fun SymbolKeyboardLayout(
             SymbolData.categories
     }
     // 图标按钮容器色 = 功能键底色（与面板的返回/删除键同色，不再自造 lerp 色调）
-    val iconButtonContainer = specialKeyBgColor
     val scope = rememberCoroutineScope()
 
     val pagerState = rememberPagerState(
@@ -101,7 +98,7 @@ fun SymbolKeyboardLayout(
     // 不再读屏幕方向：宽容器（横屏全屏）用大边距与更多列，其余按竖屏形态
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
-        val symbolColumns = gridColumnCount(maxWidth, targetCellWidth = 50.dp, minColumns = 8, maxColumns = 15)
+        val symbolColumns = 4
         // 外围留白与数字/常用符号面板同一套：平板两侧 16dp + 底部 8dp、
         // 手机竖屏 4dp、手机横屏（宽容器）沿用面板的 2/50dp 档
         val outerPadding = panelOuterPadding(isLandscape = isWide && !isTablet, isTablet = isTablet)
@@ -113,40 +110,19 @@ fun SymbolKeyboardLayout(
             .background(backgroundColor)
             .padding(outerPadding)
     ) {
-        // 导航区：返回按钮
-        Box(
+        // 内容区：左侧符号网格 + 右侧竖排功能键（返回 / 删除 / 锁定，靠右下）
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
-            contentAlignment = Alignment.CenterStart
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(columnGap),
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(iconButtonContainer)
-                    .tolerantClick {
-                        onHapticFeedback?.invoke()
-                        onBack()
-                    },
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(bottom = 4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowLeft,
-                    contentDescription = tr(R.string.s_fanhui),
-                    tint = textColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-
-        // 内容区：符号网格 + HorizontalPager
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(bottom = 4.dp)
-        ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
@@ -188,6 +164,8 @@ fun SymbolKeyboardLayout(
                                             context, RecentUsageStore.KEY_RECENT_SYMBOLS, symbol
                                         )
                                         onSelect(symbol)
+                                        // 一次性符号页：未锁定时选完即返回；锁定后保持常驻
+                                        if (!locked) onBack()
                                     },
                                     modifier = Modifier.weight(1f),
                                     textColor = textColor,
@@ -203,7 +181,53 @@ fun SymbolKeyboardLayout(
             }
         }
 
-        // 底部：分类 Tab + 删除按钮
+            // 右侧竖排：返回 / 删除 / 锁定（靠底对齐，锁定在最右下角）
+            Column(
+                modifier = Modifier
+                    .width(52.dp)
+                    .fillMaxHeight()
+                    .padding(bottom = 4.dp),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                KeyButton(
+                    text = tr(R.string.s_fanhui),
+                    onClick = {
+                        onHapticFeedback?.invoke()
+                        onBack()
+                    },
+                    backgroundColor = specialKeyBgColor,
+                    textColor = specialKeyTextColor,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(rowGap))
+                KeyButton(
+                    text = tr(R.string.s_shanchu),
+                    onClick = {
+                        onHapticFeedback?.invoke()
+                        onSelect("delete")
+                    },
+                    backgroundColor = specialKeyBgColor,
+                    textColor = specialKeyTextColor,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(rowGap))
+                KeyButton(
+                    text = if (locked) tr(R.string.s_yisuoding) else tr(R.string.s_weisuoding),
+                    onClick = {
+                        onHapticFeedback?.invoke()
+                        onToggleLock()
+                    },
+                    backgroundColor = specialKeyBgColor,
+                    textColor = specialKeyTextColor,
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        // 底部：分类 Tab（最下面的选择栏）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -231,15 +255,6 @@ fun SymbolKeyboardLayout(
                     )
                 }
             }
-
-            KeyButton(
-                text = tr(R.string.s_shanchu),
-                onClick = { onSelect("delete") },
-                backgroundColor = specialKeyBgColor,
-                textColor = specialKeyTextColor,
-                modifier = Modifier.width(48.dp),
-                fontSize = 12.sp
-            )
         }
 
         // 底部留空（至少覆盖导航栏 inset 与键盘底部内边距）

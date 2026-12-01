@@ -629,6 +629,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     fun closeOverlay() {
         val current = _page.value
         if (current is KeyboardPage.Overlay) {
+            _panelLocked.value = false
             _page.value = current.behind
             _syncViewState()
         }

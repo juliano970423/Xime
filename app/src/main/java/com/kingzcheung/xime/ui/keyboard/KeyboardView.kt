@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -139,6 +140,7 @@ fun KeyboardView(
         }
     }
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
+    val symbolPageLocked by viewModel.panelLocked.collectAsState()
     val isLandscape = if (state.isFloatingMode) false
         else LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -1566,6 +1568,8 @@ fun KeyboardView(
                         bottomPaddingDp = state.keyboardBottomPaddingDp,
                         modifier = Modifier.fillMaxWidth().fillMaxHeight(),
                         onHapticFeedback = onHapticFeedback,
+                        locked = symbolPageLocked,
+                        onToggleLock = { viewModel.togglePanelLock() },
                     )
                     is OverlayRoute.SplitWords -> SplitWordsView(
                         text = p.route.text,

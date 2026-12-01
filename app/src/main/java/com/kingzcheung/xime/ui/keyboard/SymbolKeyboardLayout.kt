@@ -22,12 +22,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,7 +94,10 @@ fun SymbolKeyboardLayout(
             SymbolData.categories
     }
     // 图标按钮容器色 = 功能键底色（与面板的返回/删除键同色，不再自造 lerp 色调）
+    val iconButtonContainer = specialKeyBgColor
     val scope = rememberCoroutineScope()
+    // 可选配置（keyboard.symbol_page）；未配置时全部走上游原始行为
+    val pageConfig = KeysConfigHelper.getSymbolPageConfig()
 
     val pagerState = rememberPagerState(
         initialPage = 0,
@@ -100,7 +108,8 @@ fun SymbolKeyboardLayout(
     // 不再读屏幕方向：宽容器（横屏全屏）用大边距与更多列，其余按竖屏形态
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
-        val symbolColumns = 4
+        val symbolColumns = if (pageConfig.columns > 0) pageConfig.columns
+        else gridColumnCount(maxWidth, targetCellWidth = 50.dp, minColumns = 8, maxColumns = 15)
         // 外围留白与数字/常用符号面板同一套：平板两侧 16dp + 底部 8dp、
         // 手机竖屏 4dp、手机横屏（宽容器）沿用面板的 2/50dp 档
         val outerPadding = panelOuterPadding(isLandscape = isWide && !isTablet, isTablet = isTablet)
@@ -112,6 +121,35 @@ fun SymbolKeyboardLayout(
             .background(backgroundColor)
             .padding(outerPadding)
     ) {
+        // 顶部返回（上游样式）：未配置 top_back 时保留
+        if (pageConfig.topBack) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(iconButtonContainer)
+                        .tolerantClick {
+                            onHapticFeedback?.invoke()
+                            onBack()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowLeft,
+                        contentDescription = tr(R.string.s_fanhui),
+                        tint = textColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+
         // 内容区：左侧符号网格 + 右侧竖排功能键（返回 / 删除 / 锁定，靠右下）
         Row(
             modifier = Modifier
@@ -166,8 +204,8 @@ fun SymbolKeyboardLayout(
                                             context, RecentUsageStore.KEY_RECENT_SYMBOLS, symbol
                                         )
                                         onSelect(symbol)
-                                        // 一次性符号页：未锁定时选完即返回；锁定后保持常驻
-                                        if (!locked) onBack()
+                                        // 一次性符号页（keyboard.symbol_page.one_shot）：未锁定时选完即返回
+                                        if (pageConfig.oneShot && !locked) onBack()
                                     },
                                     modifier = Modifier.weight(1f),
                                     textColor = textColor,
@@ -183,49 +221,48 @@ fun SymbolKeyboardLayout(
             }
         }
 
-            // 右侧竖排：返回 / 删除 / 锁定（靠底对齐，锁定在最右下角）
-            Column(
-                modifier = Modifier
-                    .width(52.dp)
-                    .fillMaxHeight()
-                    .padding(bottom = 4.dp),
-                verticalArrangement = Arrangement.Bottom,
-            ) {
-                KeyButton(
-                    text = tr(R.string.s_fanhui),
-                    onClick = {
-                        onHapticFeedback?.invoke()
-                        onBack()
-                    },
-                    backgroundColor = specialKeyBgColor,
-                    textColor = specialKeyTextColor,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(rowGap))
-                KeyButton(
-                    text = tr(R.string.s_shanchu),
-                    onClick = {
-                        onHapticFeedback?.invoke()
-                        onSelect("delete")
-                    },
-                    backgroundColor = specialKeyBgColor,
-                    textColor = specialKeyTextColor,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(rowGap))
-                KeyButton(
-                    text = if (locked) tr(R.string.s_yisuoding) else tr(R.string.s_weisuoding),
-                    onClick = {
-                        onHapticFeedback?.invoke()
-                        onToggleLock()
-                    },
-                    backgroundColor = specialKeyBgColor,
-                    textColor = specialKeyTextColor,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                    fontSize = 12.sp
-                )
+            // 右侧竖列（keyboard.symbol_page.side）：空则不占位
+            if (pageConfig.side.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .width(52.dp)
+                        .fillMaxHeight()
+                        .padding(bottom = 4.dp),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    pageConfig.side.forEachIndexed { index, item ->
+                        if (index > 0) Spacer(Modifier.height(rowGap))
+                        val id = item.firstOrNull() ?: return@forEachIndexed
+                        val label: String
+                        val onClick: () -> Unit
+                        when (id) {
+                            "back" -> {
+                                label = tr(R.string.s_fanhui)
+                                onClick = { onHapticFeedback?.invoke(); onBack() }
+                            }
+                            "delete" -> {
+                                label = tr(R.string.s_shanchu)
+                                onClick = { onHapticFeedback?.invoke(); onSelect("delete") }
+                            }
+                            "panel_lock" -> {
+                                label = if (locked) tr(R.string.s_yisuoding) else tr(R.string.s_weisuoding)
+                                onClick = { onHapticFeedback?.invoke(); onToggleLock() }
+                            }
+                            else -> {
+                                label = id
+                                onClick = { onHapticFeedback?.invoke(); onSelect(id) }
+                            }
+                        }
+                        KeyButton(
+                            text = label,
+                            onClick = onClick,
+                            backgroundColor = specialKeyBgColor,
+                            textColor = specialKeyTextColor,
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             }
         }
 
@@ -256,6 +293,18 @@ fun SymbolKeyboardLayout(
                         selectedBackgroundColor = accentColor
                     )
                 }
+            }
+
+            // 底部删除（上游样式）：未配置 bottom_delete 时保留
+            if (pageConfig.bottomDelete) {
+                KeyButton(
+                    text = tr(R.string.s_shanchu),
+                    onClick = { onSelect("delete") },
+                    backgroundColor = specialKeyBgColor,
+                    textColor = specialKeyTextColor,
+                    modifier = Modifier.width(48.dp),
+                    fontSize = 12.sp
+                )
             }
         }
 

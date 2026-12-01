@@ -855,6 +855,28 @@ object KeysConfigHelper {
     /** 面板布局：rows 模式（常用符号，行列表）或 columns 模式（数字键盘，左列/中行/右列）。 */
     fun getPanelLayout(section: String): PanelLayoutConfig? = _panelLayouts[section]
 
+    /**
+     * 内建符号页（带分类 tab 的那页）的可选配置。缺省值＝上游原始行为，
+     * 个性化差异放 `keyboard.symbol_page`，便于合并上游。
+     */
+    data class SymbolPageConfig(
+        /** 每行符号数；0 = 上游自适应（按容器宽度 8~15 列）。 */
+        val columns: Int = 0,
+        /** 顶部返回按钮（上游有）。 */
+        val topBack: Boolean = true,
+        /** 底部删除键（上游有）。 */
+        val bottomDelete: Boolean = true,
+        /** 右侧竖列按键（空 = 无右列）。 */
+        val side: List<List<String>> = emptyList(),
+        /** 选完符号自动返回（上游不返回）。 */
+        val oneShot: Boolean = false,
+    )
+
+    private var _symbolPageConfig: SymbolPageConfig? = null
+
+    /** 未配置 `keyboard.symbol_page` 时返回上游默认行为。 */
+    fun getSymbolPageConfig(): SymbolPageConfig = _symbolPageConfig ?: SymbolPageConfig()
+
     /** 按段取键手势：qwerty 走主键盘缓存（含合并键段激活态），面板段走面板缓存。 */
     fun getGestureFor(section: String, key: String, isAsciiMode: Boolean = false): KeyBinding? =
         if (section == "qwerty") getKeyGesture(key, isAsciiMode) else _panelGestureConfigs[section]?.get(key)
@@ -1211,6 +1233,10 @@ object KeysConfigHelper {
             }
             _panelLayouts = panelLayoutsBySection
             _panelGestureConfigs = panelGesturesBySection
+            _symbolPageConfig = mergeSymbolPageConfigs(
+                parseSymbolPageConfigYamlText(customTextForPanel),
+                parseSymbolPageConfigYamlText(builtInText),
+            )
             // 基线缓存已刷新，先落标准 26 键的行布局/手势，合并键方案再由
             // setActiveKeyboardSchema 覆盖。不能只依赖 setActiveKeyboardSchema：
             // 非合并键方案 section 为 null，与刚重置的 _activeMergedSection(null) 相等
@@ -1887,6 +1913,47 @@ object KeysConfigHelper {
     }
 
     /** partial → 配置形态：columns 模式由 left 是否出现决定（rows + right 是「符号页右侧竖列」）；缺省字段落为空列表。 */
+    /** `keyboard.symbol_page` 的原始字段（null = 该层未写）。 */
+    internal data class SymbolPageConfigPartial(
+        val columns: Int? = null,
+        val topBack: Boolean? = null,
+        val bottomDelete: Boolean? = null,
+        val side: List<List<String>>? = null,
+        val oneShot: Boolean? = null,
+    )
+
+    /** 解析 `keyboard.symbol_page`；段缺失/类型不符返回 null（由 [mergeSymbolPageConfigs] 补默认）。 */
+    internal fun parseSymbolPageConfigYamlText(yamlText: String?): SymbolPageConfigPartial? {
+        if (yamlText == null) return null
+        return try {
+            val root = cachedYamlNode(yamlText) as? YamlMap ?: return null
+            val keyboard = root.opt<YamlMap>("keyboard") ?: return null
+            val node = keyboard.opt<YamlMap>("symbol_page") ?: return null
+            SymbolPageConfigPartial(
+                columns = node.opt<YamlScalar>("columns")?.content?.trim()?.toIntOrNull(),
+                topBack = node.opt<YamlScalar>("top_back")?.content?.toBooleanStrictOrNull(),
+                bottomDelete = node.opt<YamlScalar>("bottom_delete")?.content?.toBooleanStrictOrNull(),
+                side = node.opt<YamlList>("side")?.let { parsePanelColumnItems(it) },
+                oneShot = node.opt<YamlScalar>("one_shot")?.content?.toBooleanStrictOrNull(),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to parse keyboard.symbol_page", e)
+            null
+        }
+    }
+
+    /** custom 逐字段覆盖 builtIn；最终缺省值＝上游行为。 */
+    internal fun mergeSymbolPageConfigs(
+        custom: SymbolPageConfigPartial?,
+        builtIn: SymbolPageConfigPartial?,
+    ): SymbolPageConfig = SymbolPageConfig(
+        columns = (custom?.columns ?: builtIn?.columns ?: 0).let { if (it > 0) it.coerceIn(1, 20) else 0 },
+        topBack = custom?.topBack ?: builtIn?.topBack ?: true,
+        bottomDelete = custom?.bottomDelete ?: builtIn?.bottomDelete ?: true,
+        side = custom?.side ?: builtIn?.side ?: emptyList(),
+        oneShot = custom?.oneShot ?: builtIn?.oneShot ?: false,
+    )
+
     private fun panelPartialToConfig(partial: PanelLayoutPartial): PanelLayoutConfig = PanelLayoutConfig(
         columns = partial.left != null,
         rows = partial.rows ?: emptyList(),

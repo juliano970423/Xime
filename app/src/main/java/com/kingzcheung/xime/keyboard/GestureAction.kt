@@ -160,7 +160,13 @@ enum class GestureAction(val value: String) {
     VOICE("voice"),
 
     /** 重复空格：value 为次数（默认 5），一次触发连续上屏多个空格。 */
-    REPEAT_SPACE("repeat_space");
+    REPEAT_SPACE("repeat_space"),
+
+    /**
+     * 面板锁定开关：锁定后符号页上屏一次不自动返回主键盘。
+     * 纯 UI 层行为，实际执行在 `buildUiGestureHandler`。
+     */
+    PANEL_LOCK("panel_lock");
 
     companion object {
         /** 根据 YAML 字符串值查找对应的枚举，找不到返回 null。 */

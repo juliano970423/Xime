@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,6 +101,7 @@ fun PanelKeyboardLayout(
     val suppressCursorMove = LocalSuppressCursorMove.current
     val swipeBubble = rememberSwipeBubbleController()
     var keyboardBounds by remember { mutableStateOf(Rect(0f, 0f, 0f, 0f)) }
+    val panelLocked by viewModel.panelLocked.collectAsState()
 
     fun processSwipeState(state: SwipeState, bounds: Rect) {
         swipeBubble.update(
@@ -141,7 +143,11 @@ fun PanelKeyboardLayout(
         onKeyPress = onKeyPress,
         onKeyPressDown = onKeyPressDown,
         onKeyRelease = null,
-        onCommitText = callbacks.onCommitText,
+        onCommitText = { text ->
+            callbacks.onCommitText?.invoke(text)
+            // 符号页一次性：未锁定时上屏后自动返回主键盘（数字面板保持常驻）
+            if (section == "common_symbols") viewModel.onPanelSymbolCommitted()
+        },
         onGestureAction = buildUiGestureHandler(viewModel, callbacks, uiState, requestVoice = null, onKeyPress = onKeyPress),
         onVoiceModeChange = null,
         isSttEnabled = false,
@@ -194,7 +200,12 @@ fun PanelKeyboardLayout(
                         .fillMaxSize()
                         .padding(panelOuterPadding(isLandscape, isTablet())),
                 )
-                useSplit -> RowsPanelSplitContent(layout.rows, env, Modifier.fillMaxSize())
+                useSplit -> RowsPanelSplitContent(
+                    layout.rows,
+                    env,
+                    Modifier.fillMaxSize(),
+                    lockLabel = if (panelLocked) "已锁定" else "锁定",
+                )
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -202,7 +213,12 @@ fun PanelKeyboardLayout(
                         .padding(panelOuterPadding(isLandscape = false, isTablet = isTablet())),
                 ) {
                     layout.rows.forEach { row ->
-                        PanelRow(row, env, Modifier.fillMaxWidth().weight(1f))
+                        PanelRow(
+                            row,
+                            env,
+                            Modifier.fillMaxWidth().weight(1f),
+                            lockLabel = if (panelLocked) "已锁定" else "锁定",
+                        )
                     }
                 }
             }
@@ -263,11 +279,16 @@ private fun mirrorColumnsForEntryPosition(layout: PanelLayoutConfig, backKeyOnLe
 
 /** 面板行：功能键走 [FunctionKeyCell]，值键为旧面板同款简单 [KeyButton]（无按压气泡/无滑动）。 */
 @Composable
-private fun PanelRow(ids: List<String>, env: QwertyRowEnv, modifier: Modifier = Modifier) {
+private fun PanelRow(
+    ids: List<String>,
+    env: QwertyRowEnv,
+    modifier: Modifier = Modifier,
+    lockLabel: String = "",
+) {
     Row(modifier) {
         ids.forEach { id ->
             val weight = panelKeyWeight(id, env.section)
-            PanelKeyCell(id, env, Modifier.weight(weight))
+            PanelKeyCell(id, env, Modifier.weight(weight), lockLabel = lockLabel)
         }
     }
 }
@@ -278,7 +299,12 @@ private fun panelKeyWeight(id: String, section: String): Float =
 
 /** 面板单键：功能键 id 分派功能键组件；其余按值键渲染（键面 = tap.value 或键 id，点击发键值）。 */
 @Composable
-private fun PanelKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier = Modifier) {
+private fun PanelKeyCell(
+    id: String,
+    env: QwertyRowEnv,
+    modifier: Modifier = Modifier,
+    lockLabel: String = "",
+) {
     if (id in KeysConfigHelper.FUNCTION_KEY_IDS) {
         FunctionKeyCell(id, env, modifier)
         return
@@ -286,13 +312,25 @@ private fun PanelKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier = Mod
     val binding = KeysConfigHelper.getGestureFor(env.section, id, env.isAsciiMode)
     val tap = binding?.tap
     val commit = tap?.value?.takeIf { it.isNotEmpty() } ?: id
+    // 键面文案：配置了 tap.label 就用它（如自定义键 panel_lock 显示「锁定」），否则按值显示
+    val keyText = when {
+        id == "panel_lock" && lockLabel.isNotEmpty() -> lockLabel
+        else -> tap?.label?.takeIf { it.isNotEmpty() } ?: commit
+    }
     // 按键级外观覆盖：数字/运算符等面板值键同样支持 keys.<id> 的圆角与背景
     val style = keyStyleOverride(env.section, id, env.isAsciiMode, env.isDarkTheme)
     val radius = style.cornerRadius ?: LocalKeyCornerRadius.current
     CompositionLocalProvider(LocalKeyCornerRadius provides radius) {
         KeyButton(
-            text = commit,
-            onClick = { dispatchKeyActionOrPress(tap, commit, env.onKeyPress, env.onCommitText, env.onGestureAction) },
+            text = keyText,
+            onClick = {
+                // 符号页的值键直接上屏：不经过 rime 标点转换，点「，」就出「，」
+                if (env.section == "common_symbols" && tap == null) {
+                    env.onCommitText?.invoke(commit)
+                } else {
+                    dispatchKeyActionOrPress(tap, commit, env.onKeyPress, env.onCommitText, env.onGestureAction)
+                }
+            },
             backgroundColor = style.background ?: env.keyBackgroundColor,
             textColor = style.textColor ?: env.keyTextColor,
             modifier = modifier,
@@ -307,7 +345,12 @@ private fun PanelKeyCell(id: String, env: QwertyRowEnv, modifier: Modifier = Mod
 
 /** rows 模式横屏分体：与主键盘分体同构（左右两半 0.42 + 中间 0.16，行内容拆半）。 */
 @Composable
-private fun RowsPanelSplitContent(rows: List<List<String>>, env: QwertyRowEnv, modifier: Modifier = Modifier) {
+private fun RowsPanelSplitContent(
+    rows: List<List<String>>,
+    env: QwertyRowEnv,
+    modifier: Modifier = Modifier,
+    lockLabel: String = "",
+) {
     Row(
         modifier = modifier
             .fillMaxSize()
@@ -322,7 +365,7 @@ private fun RowsPanelSplitContent(rows: List<List<String>>, env: QwertyRowEnv, m
             rows.forEach { row ->
                 val (left, _) = splitRowForLandscape(row)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    PanelRow(left, env, Modifier.fillMaxWidth())
+                    PanelRow(left, env, Modifier.fillMaxWidth(), lockLabel = lockLabel)
                 }
             }
         }
@@ -338,7 +381,7 @@ private fun RowsPanelSplitContent(rows: List<List<String>>, env: QwertyRowEnv, m
             rows.forEach { row ->
                 val (_, right) = splitRowForLandscape(row)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    PanelRow(right, env, Modifier.fillMaxWidth())
+                    PanelRow(right, env, Modifier.fillMaxWidth(), lockLabel = lockLabel)
                 }
             }
         }

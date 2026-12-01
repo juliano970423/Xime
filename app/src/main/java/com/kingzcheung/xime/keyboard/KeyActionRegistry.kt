@@ -124,6 +124,8 @@ object KeyActionRegistry {
         register("switch_route", ActionDomain.UI, GestureAction.SWITCH_ROUTE) { _, _ -> }
         register("toggle_symbols", ActionDomain.UI, GestureAction.TOGGLE_SYMBOLS) { _, _ -> }
         register("toggle_shift", ActionDomain.UI, GestureAction.TOGGLE_SHIFT) { _, _ -> }
+        // 面板锁定：执行体在 UI 手势层（buildUiGestureHandler → KeyboardViewModel），此处只登记 id
+        register("panel_lock", ActionDomain.UI, GestureAction.PANEL_LOCK) { _, _ -> }
         register("voice", ActionDomain.UI, GestureAction.VOICE) { c, _ -> c.ui?.enterVoice() }
 
         register("toggle_ascii", ActionDomain.CROSS, GestureAction.TOGGLE_ASCII) { c, _ ->

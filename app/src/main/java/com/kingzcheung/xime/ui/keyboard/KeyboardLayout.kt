@@ -769,6 +769,7 @@ internal fun buildUiGestureHandler(
         GestureAction.DELETE -> callbacks.onKeyPress("delete", false)
         GestureAction.TOGGLE_SYMBOLS -> callbacks.onKeyPress("mode_change", false)
         GestureAction.TOGGLE_SHIFT -> viewModel.toggleShift()
+        GestureAction.PANEL_LOCK -> viewModel.togglePanelLock()
         GestureAction.VOICE -> requestVoice?.invoke()
             ?: callbacks.onGestureAction?.invoke(action, value) ?: Unit
         else -> callbacks.onGestureAction?.invoke(action, value) ?: Unit

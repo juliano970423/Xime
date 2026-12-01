@@ -182,6 +182,12 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
     /** 进入面板前保存的 keyboardState，用于 exitPanel 恢复 */
     private var _savedKbStateBeforePanel: KeyboardLayoutState? = null
 
+    /** 符号面板是否锁定：锁定后上屏符号不自动返回主键盘（每次进入面板重置为 false） */
+    private val _panelLocked = MutableStateFlow(false)
+
+    /** 面板锁定状态（符号页「锁定」键的键面文案跟随它）。 */
+    val panelLocked: StateFlow<Boolean> = _panelLocked
+
     /** 键盘 ascii 状态机（顶层统一管理各键盘上下文的 ascii 记忆） */
     val asciiStateMachine = KeyboardAsciiStateMachine()
 
@@ -539,6 +545,7 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
         if (_savedKbStateBeforePanel == null) {
             _savedKbStateBeforePanel = _keyboardState.value
         }
+        _panelLocked.value = false
         _page.value = KeyboardPage.Panel(type, mainType)
         _keyboardState.value = when (type) {
             PanelType.NUMBER -> KeyboardLayoutState.Number
@@ -554,12 +561,29 @@ class KeyboardViewModel(application: Application) : AndroidViewModel(application
             _page.value = KeyboardPage.Main(current.returnTo)
             val saved = _savedKbStateBeforePanel
             _savedKbStateBeforePanel = null
+            _panelLocked.value = false
             _keyboardState.value = when (current.returnTo) {
                 com.kingzcheung.xime.keyboard.MainType.FULL -> saved ?: KeyboardLayoutState.Chinese
                 else -> KeyboardLayoutState.Chinese
             }
             _syncViewState()
         }
+    }
+
+    /**
+     * 符号面板锁定开关：锁定后上屏符号不自动返回主键盘。
+     * 仅影响 [onPanelSymbolCommitted]；每次进入/退出面板都会重置为未锁定。
+     */
+    fun togglePanelLock() {
+        _panelLocked.value = !_panelLocked.value
+    }
+
+    /**
+     * 符号页上屏一次后的收尾：未锁定时自动回到进入前的键盘（一次性符号页）。
+     * 锁定或当前不在面板时什么也不做。
+     */
+    fun onPanelSymbolCommitted() {
+        if (!_panelLocked.value) exitPanel()
     }
 
     /**

@@ -1886,9 +1886,9 @@ object KeysConfigHelper {
         }
     }
 
-    /** partial → 配置形态：columns 模式由 left/right 是否出现决定，缺省字段落为空列表。 */
+    /** partial → 配置形态：columns 模式由 left 是否出现决定（rows + right 是「符号页右侧竖列」）；缺省字段落为空列表。 */
     private fun panelPartialToConfig(partial: PanelLayoutPartial): PanelLayoutConfig = PanelLayoutConfig(
-        columns = partial.left != null || partial.right != null,
+        columns = partial.left != null,
         rows = partial.rows ?: emptyList(),
         left = partial.left ?: emptyList(),
         right = partial.right ?: emptyList(),

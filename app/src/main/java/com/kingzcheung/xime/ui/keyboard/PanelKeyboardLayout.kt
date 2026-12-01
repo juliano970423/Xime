@@ -200,6 +200,15 @@ fun PanelKeyboardLayout(
                         .fillMaxSize()
                         .padding(panelOuterPadding(isLandscape, isTablet())),
                 )
+                layout.right.isNotEmpty() -> RowsPanelWithSideContent(
+                    rows = layout.rows,
+                    side = layout.right,
+                    env = env,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(panelOuterPadding(isLandscape, isTablet())),
+                    lockLabel = if (panelLocked) "已锁定" else "锁定",
+                )
                 useSplit -> RowsPanelSplitContent(
                     layout.rows,
                     env,
@@ -340,6 +349,42 @@ private fun PanelKeyCell(
             shadowElevation = env.shadowElevation,
             shadowShapeRadius = style.cornerRadius ?: env.shadowShapeRadius,
         )
+    }
+}
+
+/**
+ * rows + 右侧竖列：主体为符号行（每行等分），右侧固定一列（与一个符号格同宽），
+ * 竖排功能键（返回 / 删除 / 锁定…），高度与主体最后 N 行对齐并靠底——锁定键落在右下角。
+ */
+@Composable
+private fun RowsPanelWithSideContent(
+    rows: List<List<String>>,
+    side: List<List<String>>,
+    env: QwertyRowEnv,
+    modifier: Modifier = Modifier,
+    lockLabel: String = "",
+) {
+    if (rows.isEmpty() || side.isEmpty()) return
+    val mainWeight = rows.maxOf { it.size }.coerceAtLeast(1).toFloat()
+    val sideFraction = (side.size.toFloat() / rows.size).coerceIn(0.1f, 1f)
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(mainWeight).fillMaxHeight()) {
+            rows.forEach { row ->
+                PanelRow(row, env, Modifier.fillMaxWidth().weight(1f), lockLabel = lockLabel)
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(sideFraction)
+                .align(Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            side.forEach { item ->
+                val id = item.firstOrNull() ?: return@forEach
+                PanelKeyCell(id, env, Modifier.fillMaxWidth().weight(1f), lockLabel = lockLabel)
+            }
+        }
     }
 }
 

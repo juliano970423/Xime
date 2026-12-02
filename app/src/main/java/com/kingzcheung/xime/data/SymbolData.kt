@@ -195,7 +195,7 @@ object SymbolData {
                 "⊚", "⊛", "⊜", "⊝", "◉", "◌", "◍", "◐", "◑", "◒",
                 "◓", "◔", "⊗", "◖", "◗", "◯", "◴", "◵", "◶", "◷",
                 "⚫", "❍", "⦁", "⦶", "⦸", "◤", "◥", "◄", "►", "▶",
-                "◀", "◣", "◢", "▲", "▼", " ", "▸", "◂", "▴", "▾",
+                "◀", "◣", "◢", "▲", "▼", "▸", "◂", "▴", "▾",
                 "△", "▽", "▷", "◁", "⊿", "▻", "◅", "▵", "▿", "▹",
                 "◃", "∆", "◬", "◭", "◮", "◸", "◹", "◺", "◿", "∇",
                 "☢", "♠", "♣", "♥", "♤", "♡", "❤", "❥", "ღ", "❣",
@@ -360,4 +360,27 @@ object SymbolData {
             )
         )
     )
+}
+
+/**
+ * 按 `keyboard.symbol_page.categories` 排列分类。
+ *
+ * 键可写分类 id 或显示名；命中过的分类不会重复出现，未列出的分类按原顺序追加
+ * （上游新增分类不会因配置漏写而消失）。[order] 为空时原样返回。
+ */
+internal fun orderSymbolCategories(
+    categories: List<SymbolCategory>,
+    order: List<String>,
+): List<SymbolCategory> {
+    if (order.isEmpty()) return categories
+    val picked = ArrayList<SymbolCategory>(categories.size)
+    val used = HashSet<Int>()
+    order.forEach { key ->
+        val index = categories.indexOfFirst { it.id == key || it.name == key }
+        if (index >= 0 && used.add(index)) picked.add(categories[index])
+    }
+    categories.forEachIndexed { index, category ->
+        if (!used.contains(index)) picked.add(category)
+    }
+    return picked
 }

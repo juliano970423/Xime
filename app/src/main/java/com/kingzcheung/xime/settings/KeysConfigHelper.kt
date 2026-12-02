@@ -870,6 +870,11 @@ object KeysConfigHelper {
         val side: List<List<String>> = emptyList(),
         /** 选完符号自动返回（上游不返回）。 */
         val oneShot: Boolean = false,
+        /**
+         * 分类顺序：按分类 id（或显示名）排列；未列出的分类按内置顺序追加。
+         * 空 = 内置顺序，见 `SymbolData.categories`。
+         */
+        val categories: List<String> = emptyList(),
     )
 
     private var _symbolPageConfig: SymbolPageConfig? = null
@@ -1920,6 +1925,7 @@ object KeysConfigHelper {
         val bottomDelete: Boolean? = null,
         val side: List<List<String>>? = null,
         val oneShot: Boolean? = null,
+        val categories: List<String>? = null,
     )
 
     /** 解析 `keyboard.symbol_page`；段缺失/类型不符返回 null（由 [mergeSymbolPageConfigs] 补默认）。 */
@@ -1935,6 +1941,8 @@ object KeysConfigHelper {
                 bottomDelete = node.opt<YamlScalar>("bottom_delete")?.content?.toBooleanStrictOrNull(),
                 side = node.opt<YamlList>("side")?.let { parsePanelColumnItems(it) },
                 oneShot = node.opt<YamlScalar>("one_shot")?.content?.toBooleanStrictOrNull(),
+                categories = node.opt<YamlList>("categories")?.items
+                    ?.mapNotNull { (it as? YamlScalar)?.content?.trim()?.takeIf { s -> s.isNotEmpty() } },
             )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to parse keyboard.symbol_page", e)
@@ -1952,6 +1960,7 @@ object KeysConfigHelper {
         bottomDelete = custom?.bottomDelete ?: builtIn?.bottomDelete ?: true,
         side = custom?.side ?: builtIn?.side ?: emptyList(),
         oneShot = custom?.oneShot ?: builtIn?.oneShot ?: false,
+        categories = custom?.categories ?: builtIn?.categories ?: emptyList(),
     )
 
     private fun panelPartialToConfig(partial: PanelLayoutPartial): PanelLayoutConfig = PanelLayoutConfig(

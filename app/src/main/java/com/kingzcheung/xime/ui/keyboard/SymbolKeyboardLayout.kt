@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kingzcheung.xime.data.RecentUsageStore
+import com.kingzcheung.xime.data.orderSymbolCategories
 import com.kingzcheung.xime.settings.KeysConfigHelper
 import com.kingzcheung.xime.ui.isTablet
 import com.kingzcheung.xime.data.SymbolCategory
@@ -89,15 +90,17 @@ fun SymbolKeyboardLayout(
     val recentSymbols = remember {
         RecentUsageStore.get(context, RecentUsageStore.KEY_RECENT_SYMBOLS)
     }
+    // 可选配置（keyboard.symbol_page）；未配置时全部走上游原始行为
+    val pageConfig = KeysConfigHelper.getSymbolPageConfig()
     val displayCategories = remember {
+        // 分类顺序可在 keyboard.symbol_page.categories 里自定义（未列出的按内置顺序追加）
+        val ordered = orderSymbolCategories(SymbolData.categories, pageConfig.categories)
         listOf(SymbolCategory(name = tr(R.string.s_zuijinshiyong), id = "recentSymbols", symbols = recentSymbols)) +
-            SymbolData.categories
+            ordered
     }
     // 图标按钮容器色 = 功能键底色（与面板的返回/删除键同色，不再自造 lerp 色调）
     val iconButtonContainer = specialKeyBgColor
     val scope = rememberCoroutineScope()
-    // 可选配置（keyboard.symbol_page）；未配置时全部走上游原始行为
-    val pageConfig = KeysConfigHelper.getSymbolPageConfig()
 
     val pagerState = rememberPagerState(
         initialPage = 0,

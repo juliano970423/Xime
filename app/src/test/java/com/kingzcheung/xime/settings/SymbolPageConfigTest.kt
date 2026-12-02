@@ -87,4 +87,21 @@ class SymbolPageConfigTest {
             layout.right,
         )
     }
+
+    @Test
+    fun `分类顺序从 categories 列表读取`() {
+        val custom = """
+            keyboard:
+              symbol_page:
+                categories: [punctuationSymbols, あ, katakanaSymbols]
+        """.trimIndent()
+        val cfg = KeysConfigHelper.mergeSymbolPageConfigs(
+            KeysConfigHelper.parseSymbolPageConfigYamlText(custom),
+            null,
+        )
+        assertEquals(listOf("punctuationSymbols", "あ", "katakanaSymbols"), cfg.categories)
+        // 未配置时为内置顺序
+        val none = KeysConfigHelper.mergeSymbolPageConfigs(null, null)
+        assertTrue(none.categories.isEmpty())
+    }
 }

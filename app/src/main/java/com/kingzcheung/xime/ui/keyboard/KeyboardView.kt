@@ -497,8 +497,15 @@ fun KeyboardView(
                         })
                         is ToolbarButtonItem.SchemeSwitch -> {
                             val def = state.schemaSwitches.firstOrNull { it.name == item.option }
-                            switchLabel = def?.states?.getOrNull(def.currentIndex)?.takeIf { it.isNotBlank() }
+                            val index = def?.currentIndex ?: 0
+                            val current = def?.abbrev?.getOrNull(index)?.takeIf { it.isNotEmpty() }
+                                ?: def?.states?.getOrNull(index)?.takeIf { it.isNotBlank() }
                                 ?: item.option
+                            // 工具列按钮是固定小方块：与方案开关面板一致只显示当前状态首字，
+                            // 否则长状态名会被截成「…」
+                            switchLabel = current.substring(
+                                0, current.offsetByCodePoints(0, 1)
+                            )
                             ({ callbacks.onToggleSchemaOption?.invoke(item.option) })
                         }
                     }

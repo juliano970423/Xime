@@ -223,44 +223,50 @@ fun SymbolKeyboardLayout(
 
             // 右侧竖列（keyboard.symbol_page.side）：空则不占位
             if (pageConfig.side.isNotEmpty()) {
-                Column(
+                BoxWithConstraints(
                     modifier = Modifier
-                        .width(52.dp)
+                        .width(56.dp)
                         .fillMaxHeight()
-                        .padding(bottom = 4.dp),
-                    verticalArrangement = Arrangement.Bottom,
+                        .padding(bottom = 4.dp)
                 ) {
-                    pageConfig.side.forEachIndexed { index, item ->
-                        if (index > 0) Spacer(Modifier.height(rowGap))
-                        val id = item.firstOrNull() ?: return@forEachIndexed
-                        val label: String
-                        val onClick: () -> Unit
-                        when (id) {
-                            "back" -> {
-                                label = tr(R.string.s_fanhui)
-                                onClick = { onHapticFeedback?.invoke(); onBack() }
+                    // 均分整列高度（按键数平摊），上限 88dp：键少时不至于拉成一根长条
+                    val count = pageConfig.side.size
+                    val keyHeight = ((maxHeight - rowGap * (count - 1)) / count)
+                        .coerceAtMost(88.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(rowGap),
+                    ) {
+                        pageConfig.side.forEach { item ->
+                            val id = item.firstOrNull() ?: return@forEach
+                            val label: String
+                            val onClick: () -> Unit
+                            when (id) {
+                                "back" -> {
+                                    label = tr(R.string.s_fanhui)
+                                    onClick = { onHapticFeedback?.invoke(); onBack() }
+                                }
+                                "delete" -> {
+                                    label = tr(R.string.s_shanchu)
+                                    onClick = { onHapticFeedback?.invoke(); onSelect("delete") }
+                                }
+                                "panel_lock" -> {
+                                    label = if (locked) tr(R.string.s_yisuoding) else tr(R.string.s_weisuoding)
+                                    onClick = { onHapticFeedback?.invoke(); onToggleLock() }
+                                }
+                                else -> {
+                                    label = id
+                                    onClick = { onHapticFeedback?.invoke(); onSelect(id) }
+                                }
                             }
-                            "delete" -> {
-                                label = tr(R.string.s_shanchu)
-                                onClick = { onHapticFeedback?.invoke(); onSelect("delete") }
-                            }
-                            "panel_lock" -> {
-                                label = if (locked) tr(R.string.s_yisuoding) else tr(R.string.s_weisuoding)
-                                onClick = { onHapticFeedback?.invoke(); onToggleLock() }
-                            }
-                            else -> {
-                                label = id
-                                onClick = { onHapticFeedback?.invoke(); onSelect(id) }
-                            }
+                            KeyButton(
+                                text = label,
+                                onClick = onClick,
+                                backgroundColor = specialKeyBgColor,
+                                textColor = specialKeyTextColor,
+                                modifier = Modifier.fillMaxWidth().height(keyHeight),
+                                fontSize = 14.sp
+                            )
                         }
-                        KeyButton(
-                            text = label,
-                            onClick = onClick,
-                            backgroundColor = specialKeyBgColor,
-                            textColor = specialKeyTextColor,
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
-                            fontSize = 12.sp
-                        )
                     }
                 }
             }

@@ -20,6 +20,7 @@ internal object DataTextMap {
         "中" to "中",
         "英" to "英",
         "数" to "數",
+        "音标" to "音標",
     )
 }
 

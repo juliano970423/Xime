@@ -51,7 +51,7 @@ android {
         applicationId = "com.kingzcheung.xime"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20261201
+        versionCode = 20261203
         versionName = "3.6.0-alpha.2"
 
 

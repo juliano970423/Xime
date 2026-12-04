@@ -645,6 +645,17 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     applyWindowBackground()
                     updateCursorUpdateMonitoring()
                 }
+                // 输入法设置里改工具栏：与键盘内定制页同一偏好，键盘开着时即时同步
+                SettingsPreferences.KEY_TOOLBAR_BUTTONS -> {
+                    uiState.value = uiState.value.copy(
+                        toolbarButtons = SettingsPreferences.getToolbarButtons(this@XimeInputMethodService)
+                    )
+                }
+                SettingsPreferences.KEY_TOOLBAR_ARRANGEMENT -> {
+                    uiState.value = uiState.value.copy(
+                        toolbarArrangement = SettingsPreferences.getToolbarArrangement(this@XimeInputMethodService)
+                    )
+                }
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(sharedPrefsListener)

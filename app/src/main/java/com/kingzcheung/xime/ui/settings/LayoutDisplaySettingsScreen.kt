@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +89,9 @@ fun LayoutDisplaySettingsContent(
     }
     var autoNumberKeyboard by remember {
         mutableStateOf(SettingsPreferences.isAutoNumberKeyboardEnabled(context))
+    }
+    var toolbarArrangement by remember {
+        mutableStateOf(SettingsPreferences.getToolbarArrangement(context))
     }
 
     Scaffold(
@@ -327,6 +332,39 @@ fun LayoutDisplaySettingsContent(
                                 SettingsPreferences.setAutoNumberKeyboardEnabled(context, enabled)
                             }
                         )
+                    }
+                )
+            }
+
+            item {
+                val evenly =
+                    toolbarArrangement == SettingsPreferences.TOOLBAR_ARRANGEMENT_EVENLY
+                SettingCard(
+                    title = tr(R.string.s_gongjuliepai),
+                    value = if (evenly) tr(R.string.s_pingjunfenpei) else tr(R.string.s_kaoyou),
+                    content = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                SettingsPreferences.TOOLBAR_ARRANGEMENT_END to tr(R.string.s_kaoyou),
+                                SettingsPreferences.TOOLBAR_ARRANGEMENT_EVENLY to tr(R.string.s_pingjunfenpei),
+                            ).forEach { (value, label) ->
+                                FilterChip(
+                                    selected = toolbarArrangement == value,
+                                    onClick = {
+                                        toolbarArrangement = value
+                                        SettingsPreferences.setToolbarArrangement(context, value)
+                                    },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                )
+                            }
+                        }
                     }
                 )
             }

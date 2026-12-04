@@ -105,7 +105,7 @@ object SettingsPreferences {
     /** 横屏默认高度 = 竖屏高度（长边）× 此百分比。约等于旧值（横屏短边 × 49%），但基数稳定、与竖屏语义统一 */
     const val DEFAULT_KEYBOARD_HEIGHT_PERCENT_LANDSCAPE = 25
 
-    private const val KEY_TOOLBAR_BUTTONS = "toolbar_buttons"
+    const val KEY_TOOLBAR_BUTTONS = "toolbar_buttons"
     private val DEFAULT_TOOLBAR_BUTTONS = com.kingzcheung.xime.keyboard.ToolbarButton.DEFAULT_VISIBLE.joinToString(",") { it.id }
 
     fun getToolbarButtons(context: Context): List<String> {
@@ -117,7 +117,7 @@ object SettingsPreferences {
         getPrefs(context).edit().putString(KEY_TOOLBAR_BUTTONS, buttons.joinToString(",")).apply()
     }
 
-    private const val KEY_TOOLBAR_ARRANGEMENT = "toolbar_arrangement"
+    const val KEY_TOOLBAR_ARRANGEMENT = "toolbar_arrangement"
 
     /** 工具栏排列：靠右（默认，原行为）/ 平均分配。 */
     const val TOOLBAR_ARRANGEMENT_END = "end"

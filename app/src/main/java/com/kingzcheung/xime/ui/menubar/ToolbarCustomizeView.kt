@@ -55,6 +55,7 @@ fun ToolbarCustomizeView(
     toolbarButtons: List<String>,
     toolbarArrangement: String = "end",
     schemaSwitchNames: List<String> = emptyList(),
+    schemaSwitches: List<com.kingzcheung.xime.viewmodel.SchemaSwitchUiState> = emptyList(),
     pluginButtons: List<ToolbarButtonItem.Plugin> = emptyList(),
     isSttEnabled: Boolean = true,
     keyTextColor: Color,
@@ -78,8 +79,35 @@ fun ToolbarCustomizeView(
             )
         }
         .map { ToolbarButtonItem.Builtin(it) }
-    val allButtons = builtinButtons + pluginButtons
+    val switchIds = remember(toolbarButtons, schemaSwitchNames) {
+        (toolbarButtons.mapNotNull { ToolbarButtonItem.SchemeSwitch.fromId(it) } +
+            schemaSwitchNames.map { ToolbarButtonItem.SchemeSwitch(it) })
+            .distinctBy { it.id }
+    }
+    val allButtons = remember(builtinButtons, pluginButtons, switchIds) {
+        builtinButtons + pluginButtons + switchIds
+    }
     val itemById = remember(allButtons) { allButtons.associateBy { it.id } }
+    // 方案开关当前首字（与 KeyboardView / 方案开关面板同一口径：abbrev → states → option，按码点截断）
+    fun firstChar(text: String): String {
+        if (text.isEmpty()) return ""
+        return try {
+            text.substring(0, text.offsetByCodePoints(0, 1))
+        } catch (_: Exception) {
+            text.firstOrNull()?.toString().orEmpty()
+        }
+    }
+    val switchFirstChar = remember(schemaSwitches) {
+        schemaSwitches.associate { sw ->
+            val current = sw.abbrev.getOrNull(sw.currentIndex)?.takeIf { it.isNotEmpty() }
+                ?: sw.states.getOrNull(sw.currentIndex)?.takeIf { it.isNotBlank() }
+                ?: sw.name
+            sw.name to firstChar(current)
+        }
+    }
+    fun switchDisplayText(item: ToolbarButtonItem.SchemeSwitch): String =
+        switchFirstChar[item.option]?.takeIf { it.isNotEmpty() }
+            ?: firstChar(item.option)
     val originalButtons = remember { toolbarButtons }
     var enabledIds by remember(toolbarButtons) { mutableStateOf(toolbarButtons.toSet()) }
 
@@ -102,7 +130,9 @@ fun ToolbarCustomizeView(
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
 
-    val pages = allButtons.chunked(8).map { page ->
+    // 底部宫格只放内置 + 插件按钮；方案开关走上面的 chips 行，避免两处重复
+    val gridButtons = remember(builtinButtons, pluginButtons) { builtinButtons + pluginButtons }
+    val pages = gridButtons.chunked(8).map { page ->
         page + List(8 - page.size) { null }
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -139,11 +169,14 @@ fun ToolbarCustomizeView(
 
             Spacer(modifier = Modifier.width(8.dp))
 
+            // 预览与真实候选栏同口径：evenly 均分整行，end 靠右可横滑
+            val previewEvenly = toolbarArrangement == "evenly"
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 4.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(end = 4.dp)
+                    .then(if (previewEvenly) Modifier else Modifier.horizontalScroll(rememberScrollState())),
+                horizontalArrangement = if (previewEvenly) Arrangement.SpaceEvenly else Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val previewButtons = toolbarButtons.mapNotNull { itemById[it] }
@@ -161,6 +194,8 @@ fun ToolbarCustomizeView(
                                 item = button,
                                 tint = keyTextColor.copy(0.6f),
                                 modifier = Modifier.size(18.dp),
+                                textOverride = (button as? ToolbarButtonItem.SchemeSwitch)
+                                    ?.let { switchDisplayText(it) },
                             )
                         }
                     }
@@ -236,7 +271,7 @@ fun ToolbarCustomizeView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(allButtons) { button ->
+                    items(gridButtons) { button ->
                         ToolbarToggleItem(
                             button = button,
                             isEnabled = button.id in enabledIds,

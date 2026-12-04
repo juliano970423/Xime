@@ -1514,6 +1514,7 @@ fun KeyboardView(
                         toolbarButtons = state.toolbarButtons,
                         toolbarArrangement = state.toolbarArrangement,
                         schemaSwitchNames = state.schemaSwitchNames,
+                        schemaSwitches = state.schemaSwitches,
                         onUpdateToolbarArrangement = callbacks.onUpdateToolbarArrangement,
                         pluginButtons = state.toolbarPluginButtons,
                         isSttEnabled = state.isSttEnabled,

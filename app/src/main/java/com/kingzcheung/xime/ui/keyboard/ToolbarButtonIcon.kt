@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -42,6 +43,9 @@ fun ToolbarButtonIcon(
                 text = textOverride?.takeIf { it.isNotBlank() } ?: item.label,
                 color = tint,
                 fontSize = fontSize,
+                // 文字按钮与线条图标视觉等重：图标是 TwoTone 粗线条，纯 Regular 文字显细一截
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = fontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -65,6 +69,8 @@ fun ToolbarButtonIcon(
                         text = icon?.text ?: item.label,
                         color = tint,
                         fontSize = fontSize,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = fontSize,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,

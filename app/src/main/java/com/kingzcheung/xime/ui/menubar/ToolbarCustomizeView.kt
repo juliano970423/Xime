@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,6 +50,7 @@ import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.keyboard.isBuiltinToolbarButtonAvailable
 import com.kingzcheung.xime.ui.keyboard.ToolbarButtonIcon
 import com.kingzcheung.xime.ui.keyboard.WIDE_CONTAINER_WIDTH
+import com.kingzcheung.xime.viewmodel.SchemaSwitchUiState
 
 @Composable
 fun ToolbarCustomizeView(
@@ -110,6 +112,21 @@ fun ToolbarCustomizeView(
             ?: firstChar(item.option)
     val originalButtons = remember { toolbarButtons }
     var enabledIds by remember(toolbarButtons) { mutableStateOf(toolbarButtons.toSet()) }
+    // 二级页：方案开关集中挑选（与方案开关面板同款卡片，点一下=加入/移出工具栏）
+    var showSwitchPage by remember { mutableStateOf(false) }
+    // 二级页展示用：按可上工具栏的开关名排；无 states 的开关（如 t2tw）用 option 名兜底显示
+    val switchDisplayList = remember(schemaSwitchNames, schemaSwitches) {
+        val byName = schemaSwitches.associateBy { it.name }
+        schemaSwitchNames.map { name ->
+            val sw = byName[name]
+            when {
+                sw == null -> SchemaSwitchUiState(name = name, states = listOf(name))
+                sw.abbrev.isEmpty() && sw.states.isEmpty() -> sw.copy(states = listOf(name))
+                else -> sw
+            }
+        }
+    }
+    val selectedSwitchCount = schemaSwitchNames.count { ToolbarButtonItem.SchemeSwitch(it).id in enabledIds }
 
     fun toggleButton(item: ToolbarButtonItem) {
         enabledIds = if (item.id in enabledIds) enabledIds - item.id else enabledIds + item.id
@@ -203,7 +220,38 @@ fun ToolbarCustomizeView(
             }
         }
 
-        // 排列方式（靠右 / 平均分配）与可放上工具栏的方案开关
+        // 排列方式（靠右 / 平均分配）；方案开关收进二级页，入口只留一个
+        if (showSwitchPage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(32.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(iconButtonContainer)
+                        .clickable { showSwitchPage = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = tr(R.string.s_fanhui),
+                        tint = keyTextColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Text(
+                    text = tr(R.string.s_fangankaiguan),
+                    color = keyTextColor,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -235,22 +283,15 @@ fun ToolbarCustomizeView(
 
             if (schemaSwitchNames.isNotEmpty()) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = tr(R.string.s_fangankaiguan),
-                    color = keyTextColor.copy(alpha = 0.7f),
-                    fontSize = 12.sp,
-                )
-                schemaSwitchNames.forEach { name ->
-                    val item = ToolbarButtonItem.SchemeSwitch(name)
-                    ToolbarChip(
-                        text = name,
-                        selected = item.id in enabledIds,
-                        textColor = keyTextColor,
-                        containerColor = iconButtonContainer,
-                        selectedColor = accentColor,
-                    ) { toggleButton(item) }
-                }
+                ToolbarChip(
+                    text = "${tr(R.string.s_fangankaiguan)} $selectedSwitchCount/${schemaSwitchNames.size}",
+                    selected = selectedSwitchCount > 0,
+                    textColor = keyTextColor,
+                    containerColor = iconButtonContainer,
+                    selectedColor = accentColor,
+                ) { showSwitchPage = true }
             }
+        }
         }
 
         Box(
@@ -262,7 +303,51 @@ fun ToolbarCustomizeView(
                 .background(keyBgColor)
                 .padding(16.dp,10.dp)
         ) {
-            if (isWide) {
+            if (showSwitchPage) {
+                // 二级页：与方案开关面板同款卡片，点一下=加入/移出工具栏（不切换开关状态）
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 72.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (switchDisplayList.isEmpty()) {
+                        item {
+                            Text(
+                                text = tr(R.string.s_meiyoukeyongdefangankaiguan),
+                                color = keyTextColor.copy(alpha = 0.65f),
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    items(switchDisplayList) { sw ->
+                        val item = ToolbarButtonItem.SchemeSwitch(sw.name)
+                        val selected = item.id in enabledIds
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = if (selected) 2.dp else 0.dp,
+                                    color = if (selected) accentColor else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                        ) {
+                            SwitchGridItem(
+                                sw = sw,
+                                bgColor = if (selected) androidx.compose.ui.graphics.lerp(
+                                    keyBgColor,
+                                    accentColor,
+                                    0.25f
+                                ) else keyBgColor,
+                                textColor = keyTextColor,
+                                onToggle = { toggleButton(item) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            } else if (isWide) {
                 // 宽容器（横屏全屏）：固定每行 4 项会把格子撑到超宽、圆圈随宽度等比溢出卡片，
                 // 改按可用宽度自适应列数、超出可滚动（与菜单栏横屏同款方案）
                 LazyVerticalGrid(
@@ -310,7 +395,7 @@ fun ToolbarCustomizeView(
                 }
             }
         }
-        if (!isWide && pages.size > 1) {
+        if (!isWide && !showSwitchPage && pages.size > 1) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),

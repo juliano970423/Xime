@@ -211,7 +211,7 @@ fun SchemaSwitchListView(
 }
 
 @Composable
-private fun SwitchGridItem(
+internal fun SwitchGridItem(
     sw: SchemaSwitchUiState,
     bgColor: Color,
     textColor: Color,

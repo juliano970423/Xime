@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.ui.keyboard
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +50,8 @@ fun ToolbarButtonIcon(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
+                // 中文墨区偏上：行盒按拉丁基线居中（含 p/g/y 的下伸部），汉字实际偏高约 1dp，往下补
+                modifier = Modifier.offset(y = 1.dp),
             )
         }
         is ToolbarButtonItem.Plugin -> {

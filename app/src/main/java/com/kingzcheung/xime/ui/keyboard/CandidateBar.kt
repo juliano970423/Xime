@@ -81,6 +81,7 @@ import com.kingzcheung.xime.keyboard.KeyboardPage
 import com.kingzcheung.xime.keyboard.OverlayRoute
 import com.kingzcheung.xime.keyboard.PanelType
 import com.kingzcheung.xime.keyboard.ToolbarAction
+import com.kingzcheung.xime.keyboard.ToolbarButtonItem
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.ui.CLIPBOARD_CHIP_MAX_PX
@@ -586,6 +587,8 @@ fun CandidateBar(
                                             item = action.item,
                                             tint = if (isPressed) iconButtonTint.copy(alpha = 0.6f) else iconButtonTint,
                                             modifier = Modifier.size(IconButtonGlyphSize),
+                                            // 方案开关单字与线条图标视觉等大：图标 22dp，16sp 的字显小，加到 18sp
+                                            fontSize = if (action.item is ToolbarButtonItem.SchemeSwitch) 18.sp else 16.sp,
                                             textOverride = action.label,
                                         )
                                     }

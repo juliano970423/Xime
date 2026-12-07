@@ -65,7 +65,6 @@ fun ToolbarCustomizeView(
     accentColor: Color,
     keyBgColor: Color,
     onUpdateToolbarButtons: ((List<String>) -> Unit)?,
-    onUpdateToolbarArrangement: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     bottomPaddingDp: Int = 0,
     modifier: Modifier = Modifier
@@ -147,9 +146,13 @@ fun ToolbarCustomizeView(
     BoxWithConstraints(modifier = modifier) {
         val isWide = maxWidth >= WIDE_CONTAINER_WIDTH
 
-    // 底部宫格只放内置 + 插件按钮；方案开关走上面的 chips 行，避免两处重复
+    // 底部宫格：内置 + 插件按钮，末尾跟一个方案开关入口（与剪贴板等按钮放一起，点开二级页）
+    val hasSwitchEntry = schemaSwitchNames.isNotEmpty()
     val gridButtons = remember(builtinButtons, pluginButtons) { builtinButtons + pluginButtons }
-    val pages = gridButtons.chunked(8).map { page ->
+    val gridSlots: List<Any?> = remember(gridButtons, hasSwitchEntry) {
+        gridButtons + (if (hasSwitchEntry) listOf(SwitchPageEntry) else emptyList())
+    }
+    val pages = gridSlots.chunked(8).map { page ->
         page + List(8 - page.size) { null }
     }
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -211,6 +214,7 @@ fun ToolbarCustomizeView(
                                 item = button,
                                 tint = keyTextColor.copy(0.6f),
                                 modifier = Modifier.size(18.dp),
+                                fontSize = if (button is ToolbarButtonItem.SchemeSwitch) 18.sp else 16.sp,
                                 textOverride = (button as? ToolbarButtonItem.SchemeSwitch)
                                     ?.let { switchDisplayText(it) },
                             )
@@ -220,7 +224,7 @@ fun ToolbarCustomizeView(
             }
         }
 
-        // 排列方式（靠右 / 平均分配）；方案开关收进二级页，入口只留一个
+        // 方案开关二级页顶栏（返回 + 标题）；排列方式只在系统设置里，定制页不再放
         if (showSwitchPage) {
             Row(
                 modifier = Modifier
@@ -251,47 +255,6 @@ fun ToolbarCustomizeView(
                     fontSize = 14.sp,
                 )
             }
-        } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = tr(R.string.s_gongjuliepai),
-                color = keyTextColor.copy(alpha = 0.7f),
-                fontSize = 12.sp,
-            )
-            val evenly = toolbarArrangement == "evenly"
-            ToolbarChip(
-                text = tr(R.string.s_kaoyou),
-                selected = !evenly,
-                textColor = keyTextColor,
-                containerColor = iconButtonContainer,
-                selectedColor = accentColor,
-            ) { onUpdateToolbarArrangement?.invoke("end") }
-            ToolbarChip(
-                text = tr(R.string.s_pingjunfenpei),
-                selected = evenly,
-                textColor = keyTextColor,
-                containerColor = iconButtonContainer,
-                selectedColor = accentColor,
-            ) { onUpdateToolbarArrangement?.invoke("evenly") }
-
-            if (schemaSwitchNames.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(8.dp))
-                ToolbarChip(
-                    text = "${tr(R.string.s_fangankaiguan)} $selectedSwitchCount/${schemaSwitchNames.size}",
-                    selected = selectedSwitchCount > 0,
-                    textColor = keyTextColor,
-                    containerColor = iconButtonContainer,
-                    selectedColor = accentColor,
-                ) { showSwitchPage = true }
-            }
-        }
         }
 
         Box(
@@ -356,14 +319,26 @@ fun ToolbarCustomizeView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(gridButtons) { button ->
-                        ToolbarToggleItem(
-                            button = button,
-                            isEnabled = button.id in enabledIds,
-                            keyTextColor = keyTextColor,
-                            accentColor = accentColor,
-                            onToggle = { toggleButton(button) },
-                        )
+                    items(gridSlots.filterNotNull()) { slot ->
+                        when (slot) {
+                            is ToolbarButtonItem -> ToolbarToggleItem(
+                                button = slot,
+                                isEnabled = slot.id in enabledIds,
+                                keyTextColor = keyTextColor,
+                                accentColor = accentColor,
+                                onToggle = { toggleButton(slot) },
+                            )
+                            // 方案开关入口：与剪贴板等按钮放一起，点开二级页（不是开关本身）
+                            SwitchPageEntry -> ToolbarToggleItem(
+                                button = ToolbarButtonItem.Builtin(ToolbarButton.SWITCHES),
+                                isEnabled = selectedSwitchCount > 0,
+                                keyTextColor = keyTextColor,
+                                accentColor = accentColor,
+                                labelOverride = "${tr(R.string.s_fangankaiguan)} " +
+                                    "$selectedSwitchCount/${schemaSwitchNames.size}",
+                                onToggle = { showSwitchPage = true },
+                            )
+                        }
                     }
                 }
             } else {
@@ -377,18 +352,30 @@ fun ToolbarCustomizeView(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         maxItemsInEachRow = 4
                     ) {
-                        pages[page].forEach { button ->
-                            if (button != null) {
-                                ToolbarToggleItem(
-                                    button = button,
-                                    isEnabled = button.id in enabledIds,
+                        pages[page].forEach { slot ->
+                            when (slot) {
+                                is ToolbarButtonItem -> ToolbarToggleItem(
+                                    button = slot,
+                                    isEnabled = slot.id in enabledIds,
                                     keyTextColor = keyTextColor,
                                     accentColor = accentColor,
                                     modifier = Modifier.weight(1f),
-                                    onToggle = { toggleButton(button) },
+                                    onToggle = { toggleButton(slot) },
                                 )
-                            } else {
-                                Box(modifier = Modifier.weight(1f).aspectRatio(1f))
+                                // 方案开关入口：与剪贴板等按钮放一起，点开二级页（不是开关本身）
+                                SwitchPageEntry -> ToolbarToggleItem(
+                                    button = ToolbarButtonItem.Builtin(ToolbarButton.SWITCHES),
+                                    isEnabled = selectedSwitchCount > 0,
+                                    keyTextColor = keyTextColor,
+                                    accentColor = accentColor,
+                                    modifier = Modifier.weight(1f),
+                                    labelOverride = "${tr(R.string.s_fangankaiguan)} " +
+                                        "$selectedSwitchCount/${schemaSwitchNames.size}",
+                                    onToggle = { showSwitchPage = true },
+                                )
+                                else -> {
+                                    Box(modifier = Modifier.weight(1f).aspectRatio(1f))
+                                }
                             }
                         }
                     }
@@ -428,6 +415,8 @@ private fun ToolbarToggleItem(
     keyTextColor: Color,
     accentColor: Color,
     modifier: Modifier = Modifier,
+    /** 入口型条目覆盖默认 label（如方案开关入口显示已选计数）。 */
+    labelOverride: String? = null,
     onToggle: () -> Unit
 ) {
     Column(
@@ -460,7 +449,7 @@ private fun ToolbarToggleItem(
             )
         }
         Text(
-            text = button.label,
+            text = labelOverride ?: button.label,
             fontSize = 10.sp,
             color = keyTextColor.copy(alpha = 0.8f),
             lineHeight = 1.sp,
@@ -469,29 +458,5 @@ private fun ToolbarToggleItem(
     }
 }
 
-/** 定制页的胶囊选项（排列方式 / 方案开关）。 */
-@Composable
-private fun ToolbarChip(
-    text: String,
-    selected: Boolean,
-    textColor: Color,
-    containerColor: Color,
-    selectedColor: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) selectedColor else containerColor)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = if (selected) Color.White else textColor,
-            fontSize = 12.sp,
-            maxLines = 1,
-        )
-    }
-}
+/** 宫格里的方案开关入口标记（点开二级页，不是开关本身）。 */
+private data object SwitchPageEntry

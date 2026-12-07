@@ -1,6 +1,7 @@
 package com.kingzcheung.xime.service
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.view.inputmethod.InputConnection
 import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.speech.RecognitionState
@@ -25,6 +26,10 @@ class VoiceRecognitionHandlerTest {
 
     @Before
     fun setup() {
+        // finalDisplayText 会读 isSttAutoPunctuation：mock prefs 走默认值（默认开）
+        val mockPrefs = mock(SharedPreferences::class.java)
+        `when`(mockContext.getSharedPreferences(anyString(), anyInt())).thenReturn(mockPrefs)
+        `when`(mockPrefs.getBoolean(anyString(), anyBoolean())).thenAnswer { it.getArgument<Boolean>(1) }
         handler = VoiceRecognitionHandler(
             context = mockContext,
             onStateChanged = {},

@@ -51,8 +51,8 @@ fun ToolbarButtonIcon(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                // 中文墨区偏上：行盒按拉丁基线居中（含 p/g/y 的下伸部），汉字实际偏高约 1dp，往下补
-                modifier = Modifier.offset(y = 1.dp),
+                // 中文墨区偏下：这台设备的字体行盒基线偏低，汉字实际比线形图标低约 1dp，往上补
+                modifier = Modifier.offset(y = (-1).dp),
             )
         }
         is ToolbarButtonItem.Plugin -> {

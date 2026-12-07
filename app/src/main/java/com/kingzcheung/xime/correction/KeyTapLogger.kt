@@ -181,8 +181,9 @@ object KeyTapLogger {
         executor.execute {
             try {
                 appendBounded(f, buildEventJson(event, s, now, schema, payload))
-            } catch (e: Exception) {
-                Log.e(TAG, "write $event failed", e)
+            } catch (t: Throwable) {
+                // 采集永遠不許殺輸入法：OOM 是 Error，Exception 接不住（曾導致每次按鍵崩潰循環）
+                Log.e(TAG, "write $event failed", t)
             }
         }
     }
@@ -194,8 +195,37 @@ object KeyTapLogger {
         file.parentFile?.mkdirs()
         file.appendText(line + "\n")
         if (file.length() > MAX_BYTES) {
-            val kept = file.readLines().takeLast(KEEP_LINES_ON_TRIM)
-            file.writeText(kept.joinToString("\n") + "\n")
+            trimToLastLines(file, KEEP_LINES_ON_TRIM)
+        }
+    }
+
+    /**
+     * 流式截尾：边读边只留最后 [keepLines] 行，内存恒定。
+     * 旧实现 `readLines().takeLast().joinToString()` 会把整个 32MB+ 文件载入内存再拼一个
+     * ~79MB 大字符串，在 256MB heap 的输入法进程里 OOM，导致每次按键崩溃循环。
+     */
+    private fun trimToLastLines(file: File, keepLines: Int) {
+        val window = ArrayDeque<String>(keepLines + 1)
+        try {
+            file.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    if (window.size >= keepLines) window.removeFirst()
+                    window.add(line)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "trim log failed", t)
+            return
+        }
+        try {
+            file.bufferedWriter().use { out ->
+                window.forEach { line ->
+                    out.write(line)
+                    out.newLine()
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "rewrite log failed", t)
         }
     }
 }

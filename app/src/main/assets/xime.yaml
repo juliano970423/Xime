@@ -443,6 +443,9 @@ color_schemes:
 #   - 字符串 "a" → 按槽位默认动作（tap 为 send_rime：走按键路由进 rime，与手敲
 #     该键一致；swipe/长按为 commit），显示也是它。
 #     注意区分两种 commit：显式写 action: commit 的手势一律直接上屏（不经过引擎）；
+#     上滑数字如需丢弃当前组合编码，可写 swipe_up: { action: commit, value: "1", composition: literal }。
+#     literal 仅对显式 commit 的单个 ASCII 数字（0–9）生效：清除未上屏编码和候选，只上屏数字。
+#     非数字、未显式写 action: commit 或使用其他 action 时，composition 不改变原有行为。
 #     字符串简写 / 只写 value 的「槽位默认 commit」在 26 键字母区的 tap/上滑仍走按键
 #     路由（与手敲该键一致，保留组合态/候选/全半角/简繁语义）
 #   - { label, action, value }
@@ -496,7 +499,26 @@ keyboard:
     key_text_color_dark: 0xE8EAED
     candidate_text_color: 0x202124
     candidate_text_color_dark: 0xE8EAED
-  
+
+  # ── 背景（可选，默认等于现状：不透明、不模糊）──
+  # alpha:        底板最终不透明度（%，默认 100）
+  #               对主题的 keyboard_background（纯色/渐变/图片）与 colors.keyboard_bg_color
+  #               一律生效——调小才会透出后面的内容
+  # alpha_dark:   深色主题下的底板不透明度（%），不写时沿用 alpha。
+  #               深色底板透出亮内容更容易发脏，通常要比浅色高一些
+  # blur_radius:  窗口模糊半径（0-150，默认 0 = 不申请窗口模糊）
+  #               需要 Android 12+ 且系统允许窗口模糊。
+  #               ⚠️ 注意：系统只把「窗口背景模糊」给浮动窗口，输入法窗口类型（TYPE_INPUT_METHOD）
+  #               在 AOSP 与各家 ROM 上都拿不到，所以**多数机型上这个值不会真的产生模糊**，
+  #               只有透明度与圆角生效。保留该参数是为将来系统放开或个别 ROM 支持。
+  # corner_radius: 键盘底板顶部两角的圆角（dp，0 = 直角，上限 96）
+  #                底部贴着屏幕边，不做圆角
+  # 玻璃效果 = 把 alpha 调小；要模糊就再给 blur_radius 一个值
+  # background:
+  #   alpha: 62
+  #   blur_radius: 80
+  #   corner_radius: 24
+
   # ── 按键配置（可选，不设置则使用默认值）──
   # corner_radius:      按键圆角半径（dp，默认 8），独立于 shadow.shape_radius
   # spacing_x:          按键横向间距（dp，默认 2），未设置时各键盘使用自身默认值
@@ -507,8 +529,16 @@ keyboard:
   # 例如：t9: { corner_radius: 8, spacing_x: 1, spacing_y: 2 }
   # 单个按键也可在对应键盘的 keys.<id> 下写 corner_radius / background / background_dark
   # 覆盖外观（见下方「26 键全键盘手势配置」说明），未写则沿用这里的全局值。
+  # alpha_dark:    深色主题下的键帽不透明度上限（%），不写时沿用 alpha
+  # alpha:         键帽不透明度**上限**（%，默认 100 = 不限制）。只压低不抬高：
+  #                浅色键帽 0xFFFFFF 会被压到该值；暗色键帽 0x60FFFFFF（38%）本来就是半透明，
+  #                配 72 时保持 38%，不会被顶亮
+  # rim:           键帽高光边强度（0-1，默认 0 = 不画）；玻璃键帽靠它立起质感
+  #                光走上下两条边（顶边亮、底边是余光），左右两条边留空
   key:
     corner_radius: 8
+    alpha: 100
+    rim: 0
     spacing_x: 2
     spacing_y: 4.25
     t9: { spacing_x: 2, spacing_y: 2 }
@@ -528,6 +558,8 @@ keyboard:
 
   # ── 按键阴影（可选，不设置则使用默认值）──
   # enabled:            是否启用阴影
+  #                     玻璃态（下面 key.alpha / alpha_dark 小于 100）下一律不画：
+  #                     投影是与键面同尺寸的实心块，会从半透明键帽里透出来，显灰、下沿发脏
   # elevation:          阴影高度（dp，默认 0.5）
   shadow:
     enabled: true
@@ -938,6 +970,45 @@ keyboard:
       enter: { width: 1.2, tap: { action: enter, bubble: false } }
       comma: { tap: { label: "，", value: "," }, swipe_up: { label: "。", value: "." } , long_press: { display: "bubble", values: [{ action: commit, value: "," }, { action: commit, value: "." }] }}
       earth: { tap: { label: "@language", action: "toggle_ascii" }, long_press: { display: "bubble", values: [ { label: "选择输入法", action: "command", value: "show_ime_picker" } ] } }
+
+  # ── 大写数字键盘（对应方案 numbers）──
+  # numbers 方案没有词库，数字与单位都由方案自身的 punctuator 上屏：
+  # 数字键点按经引擎输出壹贰叁…；单位键的 value 是方案 punctuator 的按键，输出形式
+  # 跟随方案菜单里的【壹贰叁 / 一二三】开关（切到一二三即十、百、千）。
+  # 方案里「元/月/亿」「整/之」是同一键的多候选，这里拆成独立键：不配置 keys，
+  # 点按按键面字直接上屏（这几个字在两种模式下写法一致）。
+  numbers_pad:
+    schemas: [numbers]
+    button_layout: standard
+    layout:
+      # 数字行 10 键、单位行 9 键，按行铺满整行
+      row_align: stretch
+      rows:
+        - [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
+        - [拾, 佰, 仟, 万, 元, 月, 亿, 角, 分]
+        - [年, 日, 号, 第, 点, 整, 之, 星期, delete]
+        # 第四行（控制行）：与全键盘同形，缺了就没有空格 / 回车 / 中英切换
+        - [mode_change, space, earth, enter]
+    keys:
+      # 拾/佰/仟 在一二三模式下变为十/百/千，所以固定走方案按键
+      拾: { tap: { value: "s", action: send_rime } }
+      佰: { tap: { value: "b", action: send_rime } }
+      仟: { tap: { value: "q", action: send_rime } }
+      万: { tap: { value: "w", action: send_rime } }
+      角: { tap: { value: "j", action: send_rime } }
+      分: { tap: { value: "f", action: send_rime } }
+      年: { tap: { value: "n", action: send_rime } }
+      日: { tap: { value: "r", action: send_rime } }
+      号: { tap: { value: "h", action: send_rime } }
+      第: { tap: { value: "d", action: send_rime } }
+      点: { tap: { value: ".", action: send_rime } }
+      星期: { width: 1.4, tap: { value: "x", action: send_rime } }
+      # ── 功能键（合并键段不继承 qwerty 段的手势，必须在此定义）──
+      delete: { tap: { action: delete }, long_press: { values: [ { action: delete, label: "删除" } ] }, swipe_up: { action: clear_all, label: "上滑清空" }, swipe_down: { action: undo_clear, label: "下滑撤回" }, swipe_left: { action: command, value: clear_composition }, swipe_right: { action: command, value: clear_composition } }
+      mode_change: { tap: { action: command, value: mode_change, bubble: false }, long_press: { display: bubble, values: [ { label: number, action: command, value: mode_change_number }, { label: common_symbol, action: command, value: mode_change_common_symbol } ] } }
+      space: { tap: { action: space }, long_press: { label: "语音", action: voice, bubble: false } }
+      earth: { tap: { label: "@language", action: "toggle_ascii" }, long_press: { display: "bubble", values: [ { label: "选择输入法", action: "command", value: "show_ime_picker" } ] } }
+      enter: { tap: { action: enter, bubble: false } }
 
   # 九键（T9）键盘配置
   # 注意：本键盘不支持 button_layout（按键布局模式），固定 standard 键面布局；

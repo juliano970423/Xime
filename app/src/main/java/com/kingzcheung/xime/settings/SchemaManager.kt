@@ -11,6 +11,8 @@ import android.util.Log
 import com.kingzcheung.xime.dictionary.ImportedDictManager
 import com.kingzcheung.xime.scheme.SchemeArchive
 import com.kingzcheung.xime.scheme.SchemeFiles
+import com.kingzcheung.xime.handwriting.HandwritingEngine
+import com.kingzcheung.xime.keyboard.HANDWRITING_SCHEMA_ID
 import com.kingzcheung.xime.scheme.SchemeInstaller
 import com.kingzcheung.xime.scheme.SchemePackages
 import com.kingzcheung.xime.scheme.SchemeStore
@@ -45,6 +47,7 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
@@ -95,6 +98,37 @@ object SchemaManager {
     /** 方案包 default.yaml 的读取上限（防止异常归档把整文件读进内存）。 */
     private const val MAX_PACKAGED_DEFAULT_YAML = 1_048_576L
     internal val yaml = Yaml(configuration = YamlConfiguration(strictMode = false, anchorsAndAliases = com.charleskorn.kaml.AnchorsAndAliases.Permitted(maxAliasCount = UInt.MAX_VALUE)))
+
+    /** 方案文件解析缓存：按 (mtime, size) 失效，避免每次打开键盘重复读整份 schema.yaml。 */
+    private data class SchemaFileStamp(val lastModified: Long, val length: Long)
+
+    private val schemaMetaCache = ConcurrentHashMap<String, Pair<SchemaFileStamp, SchemaMeta?>>()
+    private val schemaSwitchesCache = ConcurrentHashMap<String, Pair<SchemaFileStamp, List<SchemaSwitch>>>()
+
+    private fun stampOf(file: File): SchemaFileStamp =
+        SchemaFileStamp(file.lastModified(), file.length())
+
+    private fun cachedSchemaMeta(file: File): SchemaMeta? {
+        val path = file.absolutePath
+        val stamp = stampOf(file)
+        schemaMetaCache[path]?.let { (cachedStamp, meta) ->
+            if (cachedStamp == stamp) return meta
+        }
+        val meta = parseSchemaYaml(file)
+        schemaMetaCache[path] = stamp to meta
+        return meta
+    }
+
+    private fun cachedSchemaSwitches(file: File): List<SchemaSwitch> {
+        val path = file.absolutePath
+        val stamp = stampOf(file)
+        schemaSwitchesCache[path]?.let { (cachedStamp, switches) ->
+            if (cachedStamp == stamp) return switches
+        }
+        val switches = parseSchemaSwitches(file)
+        schemaSwitchesCache[path] = stamp to switches
+        return switches
+    }
 
     private val downloadClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -254,6 +288,10 @@ object SchemaManager {
         File(getRimeDir(context), CUSTOM_YAML)
 
     fun isSchemaCompiled(context: Context, schemaId: String): Boolean {
+        // 虚拟方案没有编译产物：手写方案按模型是否就位判定
+        if (SchemeFiles.isVirtualSchema(schemaId)) {
+            return SchemeFiles.availableVirtualSchemas(context).isNotEmpty()
+        }
         val buildDir = getBuildDir(context)
         return File(buildDir, "$schemaId.prism.bin").exists() ||
                File(buildDir, "$schemaId.schema.yaml").exists()
@@ -367,7 +405,10 @@ object SchemaManager {
         val rimeDir = getRimeDir(context)
         // 只镜像源文件还在的启用项：卸载方案包/冲突卸载可能留下已删方案的 id，
         // 写进 schema_list 会让 librime 报 missing input schema 并拖累整次部署。
-        val effective = schemaIds.filter { File(rimeDir, "$it.schema.yaml").isFile }
+        // 虚拟方案（手写）没有源文件，但必须留在启用列表里；写 schema_list 时再剔除，
+        // 否则 librime 会报 missing input schema
+        val virtual = SchemeFiles.availableVirtualSchemas(context).toSet()
+        val effective = schemaIds.filter { it in virtual || File(rimeDir, "$it.schema.yaml").isFile }
         if (effective.size != schemaIds.size) {
             // 卸载旧方案包后 prefs 里可能还留着它的子方案 id（如切白霜后仍有
             // wubi86/t9_pinyin）；把这些已无源文件的残留项从启用列表清掉，
@@ -385,7 +426,7 @@ object SchemaManager {
         val defaultYaml = ensureDefaultYaml(context, rimeDir) ?: return
         try {
             val text = defaultYaml.readText()
-            val updated = replaceSchemaListBlock(text, effective)
+            val updated = replaceSchemaListBlock(text, effective.filterNot { it in virtual })
             if (updated != text) {
                 defaultYaml.writeText(updated)
             }
@@ -521,10 +562,24 @@ object SchemaManager {
             ?: return emptyList()
 
         for (file in schemaFiles) {
-            val meta = parseSchemaYaml(file)
+            val meta = cachedSchemaMeta(file)
             if (meta != null) {
                 schemas.add(meta)
             }
+        }
+
+        // 手写方案是虚拟方案：没有 .schema.yaml，模型就位时合成一条（缺模型就不出现）
+        if (SchemeFiles.availableVirtualSchemas(context).isNotEmpty()) {
+            schemas.removeAll { it.schemaId == HANDWRITING_SCHEMA_ID }
+            schemas.add(
+                SchemaMeta(
+                    schemaId = HANDWRITING_SCHEMA_ID,
+                    name = tr(R.string.s_shouxieshuru),
+                    version = "1.0",
+                    author = "Xime",
+                    description = tr(R.string.s_shouxie),
+                )
+            )
         }
 
         schemas.sortBy { it.name }
@@ -601,15 +656,11 @@ object SchemaManager {
 
     /** 仅从 .schema.yaml 读取显示名，不依赖编译/启用状态。 */
     fun getSchemaDisplayName(context: Context, schemaId: String): String? {
+        // 虚拟方案没有 schema 文件，名称直接取内置文案
+        if (SchemeFiles.isVirtualSchema(schemaId)) return tr(R.string.s_shouxieshuru)
         val file = File(getRimeDir(context), "$schemaId.schema.yaml")
         if (!file.exists()) return null
-        return try {
-            val entry = yaml.decodeFromString(SchemaYaml.serializer(), file.readText().trimStart('\uFEFF')).schema
-            entry.name.ifEmpty { null }
-        } catch (e: Exception) {
-            try { Log.e(TAG, "Failed to parse schema name for $schemaId", e) } catch (_: Exception) {}
-            null
-        }
+        return cachedSchemaMeta(file)?.name?.ifEmpty { null }
     }
 
     /**
@@ -619,7 +670,7 @@ object SchemaManager {
     fun getSchemaSwitches(context: Context, schemaId: String): List<SchemaSwitch> {
         val file = File(getRimeDir(context), "$schemaId.schema.yaml")
         if (!file.exists()) return emptyList()
-        return parseSchemaSwitches(file)
+        return cachedSchemaSwitches(file)
     }
 
     /**
@@ -666,11 +717,14 @@ object SchemaManager {
             ?.reset
     }
 
-    /** 纯解析：从 .schema.yaml 读取 switches。 */
+    /** 纯解析：从 .schema.yaml 读取 switches。
+     *
+     * 只读到 switches 段结束，不把整份 schema.yaml 读进内存/按行拆分；
+     * 大方案（schema 文件很大、或 switches 在大段配置之后）打开键盘时不会因这里再卡一次。
+     */
     internal fun parseSchemaSwitches(file: File): List<SchemaSwitch> {
         return try {
-            val text = file.readText().trimStart('\uFEFF')
-            val block = extractSwitchesBlock(text) ?: return emptyList()
+            val block = readSwitchesBlock(file) ?: return emptyList()
             val listNode = yaml.parseToYamlNode(block) as? YamlList ?: return emptyList()
             listNode.items.mapNotNull { item ->
                 parseSwitchEntry(item as? YamlMap ?: return@mapNotNull null)
@@ -678,6 +732,32 @@ object SchemaManager {
         } catch (e: Exception) {
             try { Log.w(TAG, "Failed to parse switches for ${file.name}: ${e.message}", e) } catch (_: Exception) {}
             emptyList()
+        }
+    }
+
+    private fun readSwitchesBlock(file: File): String? {
+        file.bufferedReader().use { reader ->
+            var firstLine = true
+            var inSwitches = false
+            val result = mutableListOf<String>()
+            for (rawLine in reader.lineSequence()) {
+                val line = if (firstLine) rawLine.trimStart('\uFEFF') else rawLine
+                firstLine = false
+                if (!inSwitches) {
+                    val trimmed = line.trimStart()
+                    if (trimmed == "switches:" ||
+                        (trimmed.startsWith("switches:") && trimmed.getOrNull(9) == ' ')
+                    ) {
+                        inSwitches = true
+                    }
+                    continue
+                }
+                if (line.isBlank()) continue
+                val indent = line.length - line.trimStart().length
+                if (indent == 0) break
+                result.add(line)
+            }
+            return if (result.isEmpty()) null else result.joinToString("\n")
         }
     }
 
@@ -961,7 +1041,7 @@ object SchemaManager {
             else -> {
                 val ok = saveInto(getRimeDir(context), name, inputStream)
                 if (!ok) return@withContext ImportResult(false)
-                copyToOverlay(context, name)
+                if (keepsOverlayCopy(name)) copyToOverlay(context, name)
                 if (autoEnable && name.endsWith(".schema.yaml")) {
                     val schemaId = name.removeSuffix(".schema.yaml")
                     setEnabledSchemas(context, getEnabledSchemas(context) + schemaId)
@@ -1021,13 +1101,13 @@ object SchemaManager {
         return importLexiconFile(context, name, bytes, parser, schemeIds)
     }
 
-    /** yaml / txt 视为 Rime 配置，其余算普通文件。 */
-    private fun configKind(name: String): ImportKind =
-        if (name.endsWith(".yaml", true) || name.endsWith(".yml", true) || name.endsWith(".txt", true)) {
-            ImportKind.CONFIG
-        } else {
-            ImportKind.FILE
-        }
+    /** yaml / txt 视为 Rime 配置，.gram 视为语法模型，其余算普通文件。 */
+    internal fun configKind(name: String): ImportKind = when {
+        name.endsWith(".gram", true) -> ImportKind.GRAMMAR
+        name.endsWith(".yaml", true) || name.endsWith(".yml", true) ||
+            name.endsWith(".txt", true) -> ImportKind.CONFIG
+        else -> ImportKind.FILE
+    }
 
     /** 内容识别不出词库格式时，按原来的普通文件流程落地。 */
     private fun savePlainImport(
@@ -1086,12 +1166,18 @@ object SchemaManager {
                     tr(R.string.s_ciku_daoru_daiguali, record.displayName, record.entryCount)
                 } else {
                     val schemeName = getSchemaDisplayName(context, schemeId) ?: schemeId
-                    tr(
+                    val base = tr(
                         R.string.s_ciku_daoruchenggong,
                         record.displayName,
                         record.entryCount,
                         schemeName,
                     )
+                    // 编码不被方案音节表接受时 librime 会静默丢条目，这里显式告知。
+                    if (record.droppedCount > 0) {
+                        base + tr(R.string.s_ciku_bianyi_shaoshi, record.droppedCount)
+                    } else {
+                        base
+                    }
                 }
                 ImportResult(
                     success = true,
@@ -1145,6 +1231,14 @@ object SchemaManager {
         FileLogger.e(TAG, "Failed to import $name", e)
         false
     }
+
+    /**
+     * 单文件导入是否同步到当前包 overlay。
+     *
+     * 语法模型动辄几百 MB，只落 rime 目录：再复制一份等于双倍占用（备份包也会多一份）。
+     */
+    internal fun keepsOverlayCopy(name: String): Boolean =
+        !name.endsWith(".gram", ignoreCase = true)
 
     /** 单文件导入属于当前方案包：复制一份到 `market/<id>/overlay/`，切包后可恢复。 */
     private fun copyToOverlay(context: Context, name: String) {

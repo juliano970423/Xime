@@ -4,10 +4,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import org.gradle.api.tasks.PathSensitivity
 
-// 使用官方 Maven 预编译 onnxruntime-android AAR（内置 CPU + NNAPI EP），
-// 不再从源码自行编译（自行编译需 30-60 分钟且依赖网络/NDK 稳定性）。
-val onnxVersion = "1.28.0"
-val onnxAarUrl = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${onnxVersion}/onnxruntime-android-${onnxVersion}.aar"
+// GitHub 加速镜像（按顺序尝试；不可用时请替换/删除）
+val ghMirrors = listOf(
+    "https://ghfast.top",
+    "https://gh-proxy.com",
+    "https://ghproxy.net",
+)
 
 // 纯 Java（HttpURLConnection）实现下载，跨平台且不依赖外部 curl/powershell：
 //  - 不依赖构建环境 PATH 中是否有 curl（F-Droid 构建服务器曾因找不到 curl 而构建失败）
@@ -82,80 +84,9 @@ fun downloadWithMirrors(urls: List<String>, target: File, workDir: File, desc: S
     return false
 }
 
-val downloadOnnx by tasks.registering {
-    val cppDir = file("src/main/jni/onnxruntime")
-    val jniLibsDir = file("src/main/jniLibs")
-    val nnapiMarker = file("$buildDir/onnxruntime-nnapi-marker")
-
-    outputs.dir(cppDir)
-    outputs.dir(jniLibsDir)
-    outputs.file(nnapiMarker)
-
-    doLast {
-        val abis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-
-        // 已全部就绪则跳过
-        val allSoPresent = abis.all {
-            file("${jniLibsDir.absolutePath}/$it/libonnxruntime.so").exists() &&
-            file("${cppDir.absolutePath}/lib/$it/libonnxruntime.so").exists()
-        }
-        val headersPresent = file("$cppDir/include/onnxruntime_c_api.h").exists()
-        if (allSoPresent && headersPresent) {
-            println("ONNX Runtime (official AAR) already deployed for all ABIs, skipping")
-            return@doLast
-        }
-
-        // 1. 下载官方 AAR（含 4 ABI 的 libonnxruntime.so，内置 CPU + NNAPI EP）
-        val aar = File(buildDir, "onnxruntime-android-${onnxVersion}.aar")
-        if (!downloadWithMirrors(listOf(onnxAarUrl), aar, buildDir, "onnxruntime-android AAR")) {
-            throw GradleException("Failed to download ONNX Runtime Android AAR: $onnxAarUrl")
-        }
-        println("AAR downloaded: ${aar.length()} bytes")
-
-        // 2. 解压 AAR（zip），提取 jni/<abi>/libonnxruntime.so
-        val aarDir = File(buildDir, "onnxruntime-aar")
-        try {
-            copy {
-                from(zipTree(aar))
-                into(aarDir)
-            }
-        } catch (e: Exception) {
-            throw GradleException("Failed to extract AAR: ${e.message}")
-        }
-
-        for (abi in abis) {
-            val src = File(aarDir, "jni/$abi/libonnxruntime.so")
-            if (!src.exists()) throw GradleException("AAR missing jni/$abi/libonnxruntime.so")
-            val abiLib = File(cppDir, "lib/$abi")
-            val abiJni = File(jniLibsDir, abi)
-            abiLib.mkdirs(); abiJni.mkdirs()
-            src.copyTo(File(abiLib, "libonnxruntime.so"), overwrite = true)
-            src.copyTo(File(abiJni, "libonnxruntime.so"), overwrite = true)
-            println("Deployed libonnxruntime.so [$abi] (${src.length()} bytes)")
-        }
-
-        // 头文件随 AAR 一起发布（headers/ 目录），直接部署；不再依赖 GitHub raw 的可用性。
-        val dstHeaders = File(cppDir, "include")
-        dstHeaders.mkdirs()
-        val aarHeaders = File(aarDir, "headers")
-        if (!aarHeaders.isDirectory) {
-            throw GradleException("AAR missing headers/ directory")
-        }
-        // 旧源码编译残留的头文件会与 AAR 内的 .so 版本不匹配（ORT_API_VERSION 不同），
-        // 导致 GetApi 失败。部署前清理 include 目录，确保头文件与 AAR 版本一致。
-        dstHeaders.listFiles()?.forEach { old ->
-            if (old.isFile) old.delete()
-        }
-        aarHeaders.listFiles()?.forEach { header ->
-            if (header.isFile) header.copyTo(File(dstHeaders, header.name), overwrite = true)
-        }
-        println("Deployed onnxruntime headers from AAR: ${dstHeaders.listFiles()?.size ?: 0} files")
-
-        // 4. Marker
-        nnapiMarker.parentFile.mkdirs()
-        nnapiMarker.writeText("ONNX Runtime v${onnxVersion} (official AAR, CPU+NNAPI) deployed on ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())}")
-        println("ONNX Runtime deployed to: ${abis.joinToString()}")
-    }
+fun githubUrls(url: String): List<String> = buildList {
+    ghMirrors.forEach { add("${it.trimEnd('/')}/$url") }
+    add(url) // 官方源兜底
 }
 
 val buildTrie by tasks.registering {
@@ -321,6 +252,123 @@ val downloadKnf by tasks.registering {
 
 // 离线 ASR 已集成进主版本，KNF 源码始终需要，preBuild 直接依赖 downloadKnf。
 
+// ── 内置方案包（rime-wubi release）──
+// 方案内容不再以 submodule 引入：构建时按固定 release 版本下载 zip、校验 sha256，
+// 解压到 src/main/assets/rime（gitignore，随 APK 打包）。
+// 升级版本：改 rimeSchemeVersion + rimeSchemeSha256（release 页附带的 .sha256 资产），
+// 或用 -PrimeSchemeVersion=… -PrimeSchemeSha256=… 临时覆盖。
+val rimeSchemeVersion = providers.gradleProperty("rimeSchemeVersion").getOrElse("2.2.2")
+val rimeSchemeSha256 = providers.gradleProperty("rimeSchemeSha256")
+    .getOrElse("9e57b05b79e40a84f80b35734238dcd92b40db46b6818c08a8469596defd2d9e")
+
+fun sha256Of(file: File): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(1 shl 16)
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** 校验 `*.dict.yaml` 的 import_tables 引用的词库都在包内：缺文件会让 librime 词库编译整体失败。 */
+fun danglingDictImports(dir: File): List<String> {
+    val pattern = Regex("^\\s+-\\s+(\\S+)\\s*$")
+    val dicts = dir.listFiles { f: File -> f.isFile && f.name.endsWith(".dict.yaml") } ?: return emptyList()
+    return dicts.flatMap { dict ->
+        val lines = dict.readLines()
+        val start = lines.indexOfFirst { it.trim() == "import_tables:" }
+        if (start < 0) return@flatMap emptyList()
+        lines.drop(start + 1)
+            .takeWhile { pattern.containsMatchIn(it) }
+            .map { pattern.find(it)!!.groupValues[1] }
+            .filterNot { File(dir, "$it.dict.yaml").isFile }
+            .map { "${dict.name} -> $it" }
+    }
+}
+
+val downloadRimeScheme by tasks.registering {
+    group = "rime"
+    description = "下载并解压 rime-wubi $rimeSchemeVersion 方案包到 src/main/assets/rime"
+
+    val version = rimeSchemeVersion
+    val expectedSha = rimeSchemeSha256
+    val targetDir = file("src/main/assets/rime")
+    val zipFile = layout.buildDirectory.file("rime-wubi-$version.zip").get().asFile
+    val stampFile = layout.buildDirectory.file("rime-scheme/$version.stamp").get().asFile
+    val url = "https://github.com/kingzcheung/rime-wubi/releases/download/$version/rime-wubi-$version.zip"
+
+    inputs.property("version", version)
+    inputs.property("sha256", expectedSha)
+    outputs.dir(targetDir)
+    outputs.file(stampFile)
+
+    doLast {
+        if (!zipFile.isFile || sha256Of(zipFile) != expectedSha) {
+            zipFile.parentFile.mkdirs()
+            var verified = false
+            // 镜像可能返回错误页：以 sha256 判定，失败再走官方源
+            for (sources in listOf(githubUrls(url), listOf(url))) {
+                zipFile.delete()
+                if (!downloadWithMirrors(sources, zipFile, zipFile.parentFile, "rime-wubi $version")) continue
+                if (sha256Of(zipFile) == expectedSha) {
+                    verified = true
+                    break
+                }
+                zipFile.delete()
+            }
+            if (!verified) {
+                throw GradleException(
+                    "方案包下载/校验失败：$url（期望 sha256=$expectedSha）。" +
+                        "可手动下载后放到 ${zipFile.path}，" +
+                        "或用 -PrimeSchemeVersion=… -PrimeSchemeSha256=… 覆盖版本。"
+                )
+            }
+        }
+
+        targetDir.deleteRecursively()
+        targetDir.mkdirs()
+        copy {
+            from(zipTree(zipFile))
+            into(targetDir)
+            includeEmptyDirs = false
+            eachFile {
+                // 去掉 zip 内顶层 rime-wubi-<version>/ 目录
+                if (relativePath.segments.size > 1) {
+                    relativePath = org.gradle.api.file.RelativePath(
+                        true, *relativePath.segments.drop(1).toTypedArray()
+                    )
+                }
+            }
+        }
+        // 手写方案的占位 schema 由 app 自带（assets/rime-app），不进方案包
+        File(targetDir, "handwriting.schema.yaml").takeIf { it.isFile }?.let {
+            it.delete()
+            println("跳过方案包内的 handwriting.schema.yaml（改由 app 自带）")
+        }
+
+        val required = listOf(
+            "default.yaml", "default.custom.yaml",
+            "pinyin_simp.dict.yaml", "opencc/STCharacters.ocd2"
+        )
+        val missing = required.filterNot { File(targetDir, it).isFile }
+        if (missing.isNotEmpty()) {
+            throw GradleException("方案包内容不完整，缺少：$missing")
+        }
+        val dangling = danglingDictImports(targetDir)
+        if (dangling.isNotEmpty()) {
+            throw GradleException("方案包存在无法解析的导入词库：$dangling")
+        }
+
+        stampFile.parentFile.mkdirs()
+        stampFile.writeText("$version $expectedSha\n")
+        println("方案包 $version 已解压到 ${targetDir.path}")
+    }
+}
+
 // ── librime native 构建输入保障（修"改了 C++ 代码 Run 不重编"）──
 // 1) librime-t9 权威源码在顶层 jni/librime-t9；构建期把它符号链接为
 //    plugins/librime-t9（物理单份），既让 librime 插件构建能找到它，
@@ -365,7 +413,12 @@ tasks.configureEach {
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(downloadOnnx)
     dependsOn(downloadKnf)
     dependsOn(buildTrie)
+    dependsOn(downloadRimeScheme)
+}
+
+// 单测把 src/main/assets 当资源目录读（OpenccAssetsTest 等），同样依赖方案包就绪
+tasks.withType<Test>().configureEach {
+    dependsOn(downloadRimeScheme)
 }

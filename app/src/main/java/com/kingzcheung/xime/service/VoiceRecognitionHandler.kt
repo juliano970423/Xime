@@ -480,7 +480,7 @@ class VoiceRecognitionHandler(
      * 顺序不可颠倒——问句判定依赖模型原文（简体关键词），先转繁体会导致"吗/什么"判不出来。
      */
     internal fun finalDisplayText(engineText: String): String =
-        convertForDisplay(addPunctuation(engineText))
+        convertForDisplay(finishPunctuation(engineText))
 
     /** 字形转换入口：空白/纯英文不转（OpenCC 只影响汉字，避免无谓 JNI 与字界漂移）。 */
     private fun convertForDisplay(text: String): String =
@@ -500,6 +500,14 @@ class VoiceRecognitionHandler(
         result = ASCII_PUNCT_FOLLOWED_LATIN_REGEX.replace(result, "\$1 ")
         result = PERIOD_FOLLOWED_UPPER_REGEX.replace(result, ". ")
         return result
+    }
+
+    /**
+     * 收尾文本的标点处理：默认补句末标点；设置里关掉后只保留 [normalizeAsrText] 的结果，
+     * 不再追加任何标点（也跳过中英标点互转），供聊天短句或自带标点的引擎使用。
+     */
+    private fun finishPunctuation(text: String): String {
+        return if (SettingsPreferences.isSttAutoPunctuation(context)) addPunctuation(text) else text
     }
 
     private fun addPunctuation(text: String): String {

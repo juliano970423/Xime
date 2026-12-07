@@ -145,6 +145,7 @@ git clone https://gitcode.com/ximeiorg/Xime.git
 git submodule update --init --recursive
 
 # Build Release APK
+# 内置方案包（rime-wubi release）由构建脚本下载并校验 sha256，首次构建需要网络
 ./gradlew assembleRelease
 ```
 
@@ -170,7 +171,7 @@ Core rules:
 - [Rime](https://rime.im/) - Input method engine
 - [Trime](https://github.com/osfans/trime) - Configuration reference
 - [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) - Keyboard layout reference
-- [onnxruntime](https://github.com/microsoft/onnxruntime) - ONNX inference runtime for predictive text and speech recognition models
+- [MNN](https://github.com/alibaba/MNN) - On-device inference engine for predictive text, handwriting, correction and speech recognition models
 
 ## License
 
